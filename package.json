@@ -1,0 +1,39 @@
+{
+  "name": "copy-ai-bot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "信号源聚合跟单平台（后端先行）",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev -w @copy-ai/api",
+    "dev:web": "npm run dev -w web-ui",
+    "dev:worker": "npm run dev -w @copy-ai/worker",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:generate": "npm run db:generate -w @copy-ai/db",
+    "db:migrate": "npm run db:migrate -w @copy-ai/db",
+    "start:api": "npm run start -w @copy-ai/api",
+    "start:worker": "npm run start -w @copy-ai/worker",
+    "smoke:api": "node scripts/smoke-api.mjs",
+    "smoke:worker": "tsx scripts/smoke-worker.ts",
+    "monitor:leader": "tsx scripts/monitor-leader.ts",
+    "wechat:login": "tsx scripts/wechat-login.ts",
+    "wechat:gateway": "tsx scripts/wechat-gateway.ts",
+    "admin:grant": "node scripts/create-admin.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "drizzle-kit": "^0.30.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.8"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

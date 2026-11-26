@@ -1,0 +1,1 @@
+ALTER TABLE `payments` ADD CONSTRAINT `uniq_pay_txhash` UNIQUE(`tx_hash`);

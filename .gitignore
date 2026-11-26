@@ -1,0 +1,9 @@
+﻿node_modules/
+.next/
+dist/
+.env
+*.log
+coverage/
+.DS_Store
+data/
+!packages/collectors/src/gate/**/*.ts

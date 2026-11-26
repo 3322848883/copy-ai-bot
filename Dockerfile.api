@@ -1,0 +1,10 @@
+﻿FROM node:20-alpine AS base
+WORKDIR /app
+RUN apk add --no-cache openssl
+COPY package.json package-lock.json* ./
+COPY apps/api/package.json apps/api/package.json
+COPY packages/*/package.json packages/
+RUN npm ci --workspace @copy-ai/api --include-workspace-root --no-audit --no-fund || npm install --no-audit --no-fund
+COPY . .
+EXPOSE 3000
+CMD ["npm", "run", "start:api"]

@@ -1,0 +1,41 @@
+{
+  "version": "7",
+  "dialect": "mysql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "5",
+      "when": 1786482781857,
+      "tag": "0000_absent_ink",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1786483968350,
+      "tag": "0001_cuddly_maestro",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1795032159344,
+      "tag": "0002_material_invisible_woman",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "5",
+      "when": 1795702914889,
+      "tag": "0003_neat_meteorite",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1795703694965,
+      "tag": "0004_wandering_proudstar",
+      "breakpoints": true
+    }
+  ]
+}
