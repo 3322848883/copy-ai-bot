@@ -95,11 +95,15 @@ class PaymentService:
 
         # ★ P1 修复：TTL 内联校验——expire_sweep 间隔最长 2 分钟，归零后提交仍会被接受；
         #   仅拦 pending 态（已提交进入轮询的订单不受 TTL 限制，否则已付款资金会变死单）
+        # ★ SQLite（测试环境）DateTime 不带时区，统一按 UTC 处理，避免 aware-naive 相减报错
+        created_at = order.created_at
+        if created_at is not None and created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
         ttl_min = int(settings_svc.get_rule("payment_order_ttl_min") or 30)
         if (
             order.status == "pending"
-            and order.created_at
-            and (datetime.now(timezone.utc) - order.created_at).total_seconds() > ttl_min * 60
+            and created_at
+            and (datetime.now(timezone.utc) - created_at).total_seconds() > ttl_min * 60
         ):
             order.status = "expired"
             await self.db.commit()
@@ -113,7 +117,7 @@ class PaymentService:
         #   及链上历史他人付款（交易所提现到账常需数分钟，15min 覆盖先付款再建单的用户）。
         tx_ts = await client.get_tx_timestamp(tx_hash)
         if tx_ts is not None:
-            created_ts = order.created_at.timestamp() if order.created_at else 0
+            created_ts = created_at.timestamp() if created_at else 0
             if tx_ts < created_ts - 900:
                 raise PaymentError("该交易早于订单创建时间超过 15 分钟，请重新下单")
             if tx_ts > time.time() + 300:

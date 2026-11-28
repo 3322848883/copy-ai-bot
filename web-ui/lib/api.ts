@@ -69,11 +69,13 @@ async function tryRefresh(): Promise<boolean> {
 }
 
 /** Token 存取（localStorage，生产换 httpOnly cookie） */
-/** 写非 HttpOnly 的 ss_access cookie：让 production `next start` 的 middleware 能识别已登录（本地无后台 httpOnly cookie 时兜底）。 */
+/** 写非 HttpOnly 的 ss_access cookie：让 production `next start` 的 middleware 能识别已登录（本地无后台 httpOnly cookie 时兜底）。
+ *  有效期与 refresh token 对齐（7 天）：若只写 86400s，access token 过期后 middleware 会先拦截跳登录页，
+ *  页面根本加载不到、也就没机会触发 401 自动续期，表现为「点任意导航都被踢回登录」。 */
 function writeAuthCookie(token: string | null) {
   if (typeof window === "undefined") return;
   if (token) {
-    document.cookie = `ss_access=${encodeURIComponent(token)}; path=/; max-age=86400; samesite=lax`;
+    document.cookie = `ss_access=${encodeURIComponent(token)}; path=/; max-age=604800; samesite=lax`;
   } else {
     document.cookie = "ss_access=; path=/; max-age=0; samesite=lax";
   }

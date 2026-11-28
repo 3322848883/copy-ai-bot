@@ -12,7 +12,7 @@ test("02 登录触发风险揭示 → 策略广场可见 E2E 策略", async ({ p
   await page.goto("/login");
   await page.locator('input[type="email"]').fill(email);
   await page.locator('input[type="password"]').fill(PASSWORD);
-  await page.getByRole("button", { name: /登\s*录/ }).click();
+  await page.locator("form").getByRole("button", { name: /登\s*录/ }).click();
 
   // 风险揭示弹窗：首次登录必现；已确认过则不弹（幂等处理）
   const modal = page.getByText("风险揭示与免责声明");

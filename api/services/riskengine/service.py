@@ -151,6 +151,8 @@ class RiskEngine:
             )
 
         # ★ 延迟红线：模式 A >10s / 模式 B >5s（后台「风控中心」delay_red_line_a/b 可配置，秒单位）
+        # ★ 币安例外：成交历史索引延迟 2~3 分钟，用通用红线会把币安开/加仓 100% 拒绝；
+        #   delay_red_line_binance 默认 240s，且不分 A/B 模式。
         # ★ close/reduce（风险释放动作）豁免延迟规则（2026-08-20，与 signalstore 红线豁免
         #   口径一致）：迟到开仓是追价风险该拒；迟到平仓仍是风险释放——若开仓已跟单
         #   而平仓被延迟规则拒绝（消费队列积压/received_at 距今超阈值），
@@ -159,9 +161,18 @@ class RiskEngine:
         delay_a_s = settings_svc.risk_rule_float("delay_red_line_a", self.settings.delay_redline_mode_a_ms / 1000.0)
         delay_b_s = settings_svc.risk_rule_float("delay_red_line_b", self.settings.delay_redline_mode_b_ms / 1000.0)
         if intent.action not in ("close", "reduce"):
-            if intent.source_mode == "A" and age_ms > delay_a_s * 1000:
+            if (intent.exchange or "").lower() == "binance":
+                limit_s = settings_svc.risk_rule_float(
+                    "delay_red_line_binance", self.settings.delay_redline_binance_ms / 1000.0
+                )
+                if age_ms > limit_s * 1000:
+                    return _decide(
+                        RiskDecision.REJECTED, rule="delay",
+                        reason=f"binance age {age_ms:.0f}ms > {limit_s:g}s（成交历史索引延迟）",
+                    )
+            elif intent.source_mode == "A" and age_ms > delay_a_s * 1000:
                 return _decide(RiskDecision.REJECTED, rule="delay", reason=f"mode A age {age_ms:.0f}ms > {delay_a_s:g}s")
-            if intent.source_mode == "B" and age_ms > delay_b_s * 1000:
+            elif intent.source_mode == "B" and age_ms > delay_b_s * 1000:
                 return _decide(RiskDecision.REJECTED, rule="delay", reason=f"mode B age {age_ms:.0f}ms > {delay_b_s:g}s")
 
         # 4. 当日亏损上限

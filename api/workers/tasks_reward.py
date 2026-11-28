@@ -44,9 +44,11 @@ async def scan_verifying_rewards_async() -> int:
             )
         ).scalars().all()
         released = 0
+        released_rows: list[tuple[int, int, float]] = []
         for r in rows:
             r.status = "available"
             released += 1
+            released_rows.append((r.owner_id, r.id, float(r.amount_usdt)))
             # ★ M6 T5.19：account.balance 余额变动推送（奖励解锁）
             try:
                 from api.ws.hub import hub
@@ -55,4 +57,16 @@ async def scan_verifying_rewards_async() -> int:
             except Exception:  # noqa: BLE001
                 pass
         await db.commit()
+        # ★ 提交后再发模板化通知（站内 + 用户已绑定的外部渠道）
+        if released_rows:
+            from api.services.notification.fanout import NotifyFanoutService
+
+            notifier = NotifyFanoutService(db)
+            for owner_id, reward_id, amount in released_rows:
+                await notifier.notify_event(
+                    owner_id,
+                    "REWARD",
+                    {"amount": f"{amount:.2f}", "reward_id": str(reward_id)},
+                    dedupe_key=f"reward:{reward_id}:available",
+                )
         return released

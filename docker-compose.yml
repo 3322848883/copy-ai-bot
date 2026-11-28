@@ -48,8 +48,10 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-no-reply@signal-saas.com}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
-      # ★ V1 上线白名单：仅 gate（其余 4 家官方适配器后续迭代接入）
-      ENABLED_EXCHANGES: ${ENABLED_EXCHANGES:-gate}
+      # ★ 实盘白名单：gate/binance/okx/bybit/bitget/htx（按需用 .env 覆盖）
+      ENABLED_EXCHANGES: ${ENABLED_EXCHANGES:-gate,binance,okx,bybit,bitget,htx}
+      # ★ 币安实盘下单与公开行情走同一出口代理（容器内直连 fapi 不可用）
+      BINANCE_PROXY_URL: ${BINANCE_PROXY_URL:-}
       # ★ 链上支付 RPC（生产可换自建/付费节点）
       TRON_RPC_URL: ${TRON_RPC_URL:-https://api.trongrid.io}
       BSC_RPC_URL: ${BSC_RPC_URL:-https://bsc-dataseed.binance.org}
@@ -93,6 +95,9 @@ services:
       VAULT_KEY_HEX: ${VAULT_KEY_HEX:?VAULT_KEY_HEX must be set}
       DATABASE_URL: postgresql+asyncpg://signal:signal@db:5432/signal_saas
       REDIS_URL: redis://redis:6379/0
+      # ★ 跟单任务在 worker 进程执行：白名单/币安代理必须与 api 一致
+      ENABLED_EXCHANGES: ${ENABLED_EXCHANGES:-gate,binance,okx,bybit,bitget,htx}
+      BINANCE_PROXY_URL: ${BINANCE_PROXY_URL:-}
       # ★ 邮件（reminder 任务发邮件）
       SMTP_HOST: ${SMTP_HOST:-mailhog}
       SMTP_PORT: ${SMTP_PORT:-1025}
@@ -122,6 +127,14 @@ services:
       - ./data/signal_session:/app/data/signal_session
       - ./data/scraper:/app/data/scraper
       - ./data/scraper-bulk:/app/data/scraper-bulk
+    # ★ Dockerfile 的 HEALTHCHECK 是给 uvicorn 用的（curl :8000/healthz），
+    #   worker 不监听 HTTP，继承后必然 unhealthy。改为 Celery 自身探活。
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A api.workers.celery_app:celery_app inspect ping --timeout 5 2>/dev/null | grep -q pong"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 60s
     restart: unless-stopped
 
   beat:
@@ -186,6 +199,41 @@ services:
       timeout: 5s
       retries: 3
       start_period: 60s
+    restart: unless-stopped
+
+  # ★ 币安成交驱动采集常驻进程（独立于 Gate poller：WAF/限流互不影响）
+  binance-poller:
+    image: ai-api:latest
+    command: python -m api.workers.binance_poller
+    init: true
+    environment:
+      APP_ENV: ${APP_ENV:-prod}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      VAULT_KEY_HEX: ${VAULT_KEY_HEX:?VAULT_KEY_HEX must be set}
+      DATABASE_URL: postgresql+asyncpg://signal:signal@db:5432/signal_saas
+      REDIS_URL: redis://redis:6379/0
+      BINANCE_PROXY_URL: ${BINANCE_PROXY_URL:-}
+      # 按 portfolioId 分配独立出口：id=proxy,id2=proxy2（未配置的走 BINANCE_PROXY_URL）
+      BINANCE_PROXY_MAP: ${BINANCE_PROXY_MAP:-}
+      BINANCE_COLLECT_MODE: ${BINANCE_COLLECT_MODE:-auto}
+      BINANCE_BROWSER_PATH: ${BINANCE_BROWSER_PATH:-}
+      BINANCE_PROBE_LEADER_ID: ${BINANCE_PROBE_LEADER_ID:-5075281354358777856}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "import os,time,redis; v=redis.Redis.from_url(os.environ['REDIS_URL']).get('signal:binance_poller:heartbeat'); assert v and time.time()-float(v)<120"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
     restart: unless-stopped
 
   # ★ 信号事件消费者（独立进程：订阅 Redis signal.new → 派发跟单任务）

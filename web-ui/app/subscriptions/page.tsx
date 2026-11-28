@@ -9,7 +9,15 @@ import { ToastStack, useToasts } from "@/components/Toast";
 import { usePlatformConfig } from "@/lib/config";
 import { localDate, localDateTime } from "@/lib/time";
 
-type Plan = { plan_id: string; name: string; price_usdt: number; duration_days: number; trial: boolean };
+type Plan = {
+  plan_id: string;
+  name: string;
+  price_usdt: number;
+  duration_days: number;
+  trial: boolean;
+  max_bots?: number | null;
+  push_channels?: string[] | null;
+};
 type Order = {
   order_id: number;
   amount_usdt: number;
@@ -333,6 +341,10 @@ export default function SubscriptionsPage() {
         )}
 
         {/* 套餐选择（正式上试用下，试用置灰） */}
+        <div style={{ marginBottom: 14, padding: "10px 14px", borderRadius: 8, border: "1px solid rgba(0,212,170,0.3)", background: "rgba(0,212,170,0.05)", fontSize: 12.5, color: "var(--muted)", lineHeight: 1.7 }}>
+          <strong style={{ color: "var(--accent)" }}>零抽成承诺</strong>：平台只收订阅费，<strong>不参与任何盈利分成</strong>，不触碰你的本金；资金始终留在你自己的交易所账户。
+          长周期套餐（90 / 365 天）单价更低，适合长期跟单。
+        </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 16, marginBottom: 24 }}>
           {sortedPlans.map((p) => {
             const selected = plan === p.plan_id;
@@ -357,6 +369,15 @@ export default function SubscriptionsPage() {
                     <div style={{ fontWeight: 600 }}>{p.name}</div>
                     <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
                       {p.trial ? `体验 ${p.duration_days} 天` : `有效期 ${p.duration_days} 天 · 全部策略 + 跟单机器人`}
+                    </div>
+                    {/* 订阅权益：可监控交易员数 + 可用推送渠道 */}
+                    <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>
+                      可监控 {p.max_bots == null ? "不限" : `${p.max_bots} 个`}交易员 · 推送{" "}
+                      {p.push_channels == null || p.push_channels.length === 0
+                        ? p.push_channels == null ? "全部渠道" : "无"
+                        : p.push_channels
+                            .map((c) => ({ FEISHU: "飞书", WECOM: "企微", TELEGRAM: "TG", EMAIL: "邮箱", QQBOT: "QQ", WECHAT_ILINK: "微信" }[c] ?? c))
+                            .join("/")}
                     </div>
                   </div>
                   <div style={{ fontSize: 22, fontWeight: 700, fontFamily: "var(--font-geist-mono), monospace" }}>

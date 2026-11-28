@@ -9,19 +9,23 @@ from api.exchange_clients.base import BalanceItem, ExchangeAdapter, OrderResult
 class MockAdapterMixin(ExchangeAdapter):
     """dev 环境 mock 实现：验证全链路（绑定校验/下单/持仓）无需真实交易所。"""
 
-    async def test_connect(self, api_key: str, api_secret: str) -> bool:
+    async def test_connect(self, api_key: str, api_secret: str, passphrase: str = "") -> bool:
         return bool(api_key and api_secret)
 
-    async def fetch_balance(self, api_key: str, api_secret: str) -> list[BalanceItem]:
+    async def fetch_balance(self, api_key: str, api_secret: str, passphrase: str = "") -> list[BalanceItem]:
         return [BalanceItem(asset="USDT", free=1000.0, locked=0.0)]
 
-    async def check_permissions(self, api_key: str, api_secret: str) -> dict[str, bool]:
+    async def check_permissions(self, api_key: str, api_secret: str, passphrase: str = "") -> dict[str, bool]:
         return {"read": True, "trade": True, "withdraw": False}
 
-    async def set_leverage(self, symbol: str, leverage: int, api_key: str, api_secret: str) -> None:
+    async def set_leverage(
+        self, symbol: str, leverage: int, api_key: str, api_secret: str, passphrase: str = ""
+    ) -> None:
         return None
 
-    async def set_margin_mode(self, symbol: str, mode: str, leverage: int, api_key: str, api_secret: str) -> None:
+    async def set_margin_mode(
+        self, symbol: str, mode: str, leverage: int, api_key: str, api_secret: str, passphrase: str = ""
+    ) -> None:
         return None
 
     async def place_order(
@@ -37,6 +41,7 @@ class MockAdapterMixin(ExchangeAdapter):
         api_secret: str,
         price: float | None = None,
         client_order_id: str | None = None,
+        passphrase: str = "",
     ) -> OrderResult:
         return OrderResult(
             order_id=f"mock-{self.exchange}-{symbol}-{side}-{qty}",
@@ -46,11 +51,18 @@ class MockAdapterMixin(ExchangeAdapter):
             raw={"mock": True, "exchange": self.exchange, "text": client_order_id},
         )
 
-    async def get_position(self, symbol: str, api_key: str, api_secret: str) -> dict[str, Any] | None:
+    async def get_position(
+        self, symbol: str, api_key: str, api_secret: str, passphrase: str = ""
+    ) -> dict[str, Any] | None:
         return {"symbol": symbol, "size": 0.5, "entry_price": 96000.0, "mark_price": 96500.0, "unrealised_pnl": 250.0}
 
     async def fetch_order(
-        self, order_id: str, api_key: str, api_secret: str
+        self,
+        order_id: str,
+        api_key: str,
+        api_secret: str,
+        symbol: str | None = None,
+        passphrase: str = "",
     ) -> OrderResult | None:
         return None
 

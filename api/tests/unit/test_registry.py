@@ -63,7 +63,10 @@ class TestDevRegistersAll:
         names = reg.registered_exchanges()
         assert sorted(names) == ["binance", "bitget", "bybit", "gate", "okx"]
         assert reg.is_mock("okx") is True
-        assert reg.is_mock("gate") is False
+        # ★ dev 下 Gate 适配器走内置 mock 成交，必须被识别为 mock（防实盘假成交）
+        assert reg.is_mock("gate") is True
+        # ★ 币安 2026-11-28 起无 mock 分支，dev 也走真实官方接口
+        assert reg.is_mock("binance") is False
 
     def test_dev_mock_ok(self, monkeypatch):
         s = FakeSettings()

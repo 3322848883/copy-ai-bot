@@ -53,6 +53,16 @@ PLATFORM_RULES: dict[str, dict] = {
     # 客服联系（前台页脚/忘记密码/支付教程展示；为空时前台显示中性文案）
     "support_email": {"default": "", "label": "客服邮箱", "unit": "", "group": "客服联系", "str": True},
     "support_telegram": {"default": "", "label": "客服 Telegram", "unit": "", "group": "客服联系", "str": True},
+    # 运营告警渠道（JSON：feishu/wecom/telegram/email）
+    "notify_operator_json": {"default": "{}", "label": "运营告警渠道", "unit": "", "group": "通知推送", "str": True},
+    # ★ 陈旧信号执行保护：停机补采/窗口回放可能带回很久以前的成交，超过该时长只归档不跟单
+    "signal_max_age_seconds": {"default": "180", "label": "信号最大执行延迟（秒，0=不限）", "unit": "秒", "group": "风控"},
+    # ★ 币安成交历史接口索引延迟 2~3 分钟，阈值需单独放宽（过大=追价风险，过小=丢开仓）
+    "signal_max_age_seconds_binance": {"default": "900", "label": "币安信号最大执行延迟（秒，0=不限）", "unit": "秒", "group": "风控"},
+    # ★ 信号通知模板（JSON）：title/text/markdown/telegram/email，变量见 README；空=默认样式
+    "notify_signal_template_json": {"default": "{}", "label": "信号通知模板（旧版 JSON，兼容保留）", "unit": "", "group": "通知推送", "str": True},
+    # ★ 通知模板（JSON，按类型嵌套）：SIGNAL/SUBSCRIPTION/WITHDRAWAL/EXCHANGE_INVITE/REWARD/SYSTEM
+    "notify_templates_json": {"default": "{}", "label": "通知模板（JSON，推荐用「通知模板」页编辑）", "unit": "", "group": "通知推送", "str": True},
 }
 
 # 密钥型规则：读取回显脱敏（用占位掩码），留空 / 占位符保存时保留原值
@@ -109,6 +119,9 @@ DEFAULT_PLANS: list[dict] = [
         "trial": True,
         "max_purchase": 1,
         "enabled": True,
+        # 权益：最多同时监控（跟单）的交易员数 / 允许使用的推送渠道（null=不限）
+        "max_bots": 1,
+        "push_channels": ["EMAIL"],
     },
     {
         "plan_id": "monthly_19_9u",
@@ -118,6 +131,31 @@ DEFAULT_PLANS: list[dict] = [
         "trial": False,
         "max_purchase": None,
         "enabled": True,
+        "max_bots": 10,
+        "push_channels": ["FEISHU", "WECOM", "TELEGRAM", "EMAIL", "QQBOT", "WECHAT_ILINK"],
+    },
+    # ★ P1：长周期套餐（对齐竞品 90/365 天，零抽成只收订阅）
+    {
+        "plan_id": "quarterly_49_9u",
+        "name": "季度套餐",
+        "price_usdt": 49.9,
+        "duration_days": 90,
+        "trial": False,
+        "max_purchase": None,
+        "enabled": True,
+        "max_bots": 30,
+        "push_channels": ["FEISHU", "WECOM", "TELEGRAM", "EMAIL", "QQBOT", "WECHAT_ILINK"],
+    },
+    {
+        "plan_id": "yearly_169u",
+        "name": "年度套餐",
+        "price_usdt": 169.0,
+        "duration_days": 365,
+        "trial": False,
+        "max_purchase": None,
+        "enabled": True,
+        "max_bots": 50,
+        "push_channels": ["FEISHU", "WECOM", "TELEGRAM", "EMAIL", "QQBOT", "WECHAT_ILINK"],
     },
 ]
 

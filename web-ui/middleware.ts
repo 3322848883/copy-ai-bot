@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 /** 前台路由守卫：未登录跳 /login（生产 httpOnly cookie 生效后启用）。 */
-const PROTECTED = ["/account", "/bots", "/rewards", "/invite", "/withdraw", "/subscriptions"];
+const PROTECTED = ["/account", "/bots", "/rewards", "/invite", "/withdraw", "/subscriptions", "/settings"];
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;

@@ -15,10 +15,27 @@ from api.services.audit.service import AuditService
 # 失败原因细分（验收门）
 FAIL_REASONS = {
     "connect": "网络连接失败，请检查网络或交易所状态",
-    "auth": "API Key/Secret 无效（鉴权失败）",
+    "auth": "API Key/Secret/Passphrase 无效（鉴权失败）",
     "withdraw": "检测到提现权限，禁止绑定（合规红线）",
     "missing": "缺少交易权限",
 }
+
+
+def split_credentials(plain: str) -> tuple[str, str, str]:
+    """解密后的凭据串：api_key\\napi_secret[\\npassphrase]（OKX/Bitget 需要 Passphrase）。"""
+    parts = (plain or "").split("\n")
+    api_key = parts[0] if parts else ""
+    api_secret = parts[1] if len(parts) > 1 else ""
+    passphrase = parts[2] if len(parts) > 2 else ""
+    return api_key, api_secret, passphrase
+
+
+def decrypt_credentials(vault_key_hex: str | None, row) -> tuple[str, str, str]:
+    """解密 API Key 记录 → (key, secret, passphrase)。"""
+    plain = ApiKeyVaultService(vault_key_hex).decrypt(
+        row.ciphertext, row.nonce, row.tag, row.aad
+    )
+    return split_credentials(plain)
 
 
 class ApiKeyVaultService:
@@ -49,41 +66,48 @@ class ApiKeyService:
         exchange: str,
         api_key: str,
         api_secret: str,
+        passphrase: str = "",
+        label: str = "",
         adapter: ExchangeAdapter | None = None,
         ip: str | None = None,
     ) -> ApiKey:
         """实时校验（test_connect → permissions → withdraw 拒绝）→ AES-256-GCM 入库。"""
         adapter = adapter or get_adapter(exchange)
+        api_key = (api_key or "").strip()
+        api_secret = (api_secret or "").strip()
+        passphrase = (passphrase or "").strip()
+        if getattr(adapter, "requires_passphrase", False) and not passphrase:
+            raise ApiKeyError(f"{exchange.upper()} 需要填写 API Passphrase（创建 API 时设置的口令）")
 
         # 1. 连通性
         try:
-            connected = await adapter.test_connect(api_key, api_secret)
+            connected = await adapter.test_connect(api_key, api_secret, passphrase)
         except Exception:
             raise ApiKeyError(FAIL_REASONS["connect"]) from None
         if not connected:
             raise ApiKeyError(FAIL_REASONS["auth"])
 
         # 2. 权限校验：read=1 AND trade=1 AND withdraw=0（红线）
-        perms = await adapter.check_permissions(api_key, api_secret)
+        try:
+            perms = await adapter.check_permissions(api_key, api_secret, passphrase)
+        except Exception:
+            # ★ 币安权限接口异常必须给出可读失败原因（此前直接 500）
+            raise ApiKeyError(FAIL_REASONS["connect"]) from None
         if perms.get("withdraw"):
             raise ApiKeyError(FAIL_REASONS["withdraw"])
         if not perms.get("trade"):
             raise ApiKeyError(FAIL_REASONS["missing"])
 
-        # 3. 加密落库（AAD 绑 user_id|exchange；api_key 与 secret 一起加密）
+        # 3. 加密落库（AAD 绑 user_id|exchange；api_key/secret/passphrase 一起加密）
         aad = f"{user_id}|{exchange}"
-        combined = f"{api_key}\n{api_secret}"
+        combined = f"{api_key}\n{api_secret}" + (f"\n{passphrase}" if passphrase else "")
         ciphertext, nonce, tag, aad_b64 = self.vault.encrypt(combined, aad)
 
-        existing = await self.db.scalar(
-            select(ApiKey).where(ApiKey.user_id == user_id, ApiKey.exchange == exchange)
-        )
-        if existing:
-            raise ApiKeyError("该交易所已绑定 API，请先解绑")
-
+        # ★ 多账户扩容：同一交易所允许绑定多个 API Key（子账户/多账户并行跟单）
         record = ApiKey(
             user_id=user_id,
             exchange=exchange,
+            label=(label or "").strip() or None,
             ciphertext=ciphertext,
             nonce=nonce,
             tag=tag,
@@ -104,12 +128,11 @@ class ApiKeyService:
         )
         return record
 
-    async def unbind(self, user_id: int, exchange: str, ip: str | None = None) -> None:
-        record = await self.db.scalar(
-            select(ApiKey).where(ApiKey.user_id == user_id, ApiKey.exchange == exchange)
-        )
-        if record is None:
-            raise ApiKeyError("未找到该交易所的 API 绑定")
+    async def unbind(self, user_id: int, key_id: int, ip: str | None = None) -> None:
+        record = await self.db.get(ApiKey, key_id)
+        if record is None or record.user_id != user_id:
+            raise ApiKeyError("未找到该 API 绑定")
+        exchange = record.exchange
         await self.db.delete(record)
         await self.db.commit()
         await self.audit.log(

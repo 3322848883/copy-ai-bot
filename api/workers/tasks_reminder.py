@@ -33,7 +33,7 @@ async def remind_subscription_expiring_async() -> int:
     from api.models.billing import Subscription
     from api.models.user import User
     from api.services.mailer.service import Mailer
-    from api.services.notification.service import NotificationService
+    from api.services.notification.fanout import NotifyFanoutService
 
     settings = get_settings()
     from redis import Redis
@@ -65,7 +65,7 @@ async def remind_subscription_expiring_async() -> int:
                 by_user[sub.user_id] = sub
 
         sent = 0
-        notifier = NotificationService(db)
+        notifier = NotifyFanoutService(db)
         mailer = Mailer()
         for user_id, sub in by_user.items():
             expires_at = sub.expires_at
@@ -80,11 +80,18 @@ async def remind_subscription_expiring_async() -> int:
             user = await db.get(User, user_id)
             if user is None:
                 continue
-            await notifier.push(
+            # ★ 模板化站内提醒（外部渠道由用户通知设置决定，邮件继续走专用模板）
+            await notifier.notify_event(
                 user_id,
-                type="subscription",
-                title=f"订阅将于 {window} 小时内到期",
-                body=f"到期时间 {expires_at.strftime('%Y-%m-%d %H:%M')} UTC；到期后暂停开仓/加仓，续费后恢复。",
+                "SUBSCRIPTION",
+                {
+                    "window": str(window),
+                    "expires_at": expires_at.strftime("%Y-%m-%d %H:%M UTC"),
+                    "email": user.email,
+                },
+                dedupe_key=dedupe_key,
+                # 邮件由下方专用模板发送，这里跳过 EMAIL 渠道避免重复
+                skip_channels=("EMAIL",),
             )
             try:
                 await mailer.send_subscription_expiring(

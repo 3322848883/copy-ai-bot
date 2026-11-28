@@ -30,12 +30,16 @@ class BillingService:
         plan = self._plan(plan_id)
         return {"plan_id": plan_id, "name": plan["name"], "price_usdt": plan["price_usdt"],
                 "duration_days": plan["duration_days"], "trial": plan.get("trial", False),
-                "max_purchase": plan.get("max_purchase")}
+                "max_purchase": plan.get("max_purchase"),
+                "max_bots": plan.get("max_bots"),
+                "push_channels": plan.get("push_channels")}
 
     def list_plans(self) -> list[dict]:
         return [{"plan_id": p["plan_id"], "name": p["name"], "price_usdt": p["price_usdt"],
                  "duration_days": p["duration_days"], "trial": p.get("trial", False),
-                 "max_purchase": p.get("max_purchase")}
+                 "max_purchase": p.get("max_purchase"),
+                 "max_bots": p.get("max_bots"),
+                 "push_channels": p.get("push_channels")}
                 for p in settings_svc.get_plans() if p.get("enabled", True)]
 
     async def can_purchase(self, user_id: int, plan_id: str) -> None:

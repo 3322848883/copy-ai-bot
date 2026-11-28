@@ -207,6 +207,30 @@ class WithdrawalService:
                 "reject_reason": wd.reject_reason,
             },
         )
+        # ★ 终态额外发站内/外部通知（approved 等中间态不打扰）
+        status_labels = {
+            "rejected": "被拒绝",
+            "paid": "已打款",
+            "paid_failed": "打款失败",
+            "refunded": "已退还",
+        }
+        label = status_labels.get(wd.status)
+        if label:
+            from api.services.notification.fanout import NotifyFanoutService
+
+            await NotifyFanoutService(self.db).notify_event(
+                wd.user_id,
+                "WITHDRAWAL",
+                {
+                    "withdrawal_id": str(wd.id),
+                    "amount": f"{wd.amount_usdt:.2f}",
+                    "status_label": label,
+                    "tx_line": f"交易哈希：{wd.tx_hash}\n" if wd.tx_hash else "",
+                    "reason_line": f"原因：{wd.reject_reason}\n" if wd.reject_reason else "",
+                    "reason": wd.reject_reason or "",
+                },
+                dedupe_key=f"withdrawal:{wd.id}:{wd.status}",
+            )
 
     async def _get(self, withdrawal_id: int) -> Withdrawal:
         wd = await self.db.get(Withdrawal, withdrawal_id)

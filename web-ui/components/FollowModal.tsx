@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { apiFetch, tokenStore } from "@/lib/api";
 
 type FollowStrategy = {
@@ -10,13 +10,15 @@ type FollowStrategy = {
   display_name: string;
   style: string;
   max_drawdown: number;
+  exchange?: string;
 };
 
 const STYLE_LABEL: Record<string, string> = { trend: "趋势", range: "震荡", momentum: "动量" };
 const STYLE_TAG: Record<string, string> = { trend: "tag-trend", range: "tag-range", momentum: "tag-momentum" };
 
-const RATIO_OPTIONS: Array<{ label: string; mode: "fixed" | "percent"; value: number | null }> = [
+const RATIO_OPTIONS: Array<{ label: string; mode: "fixed" | "percent" | "position_ratio"; value: number | null }> = [
   { label: "固定金额", mode: "fixed", value: null },
+  { label: "按仓位比例（跟随带单员）", mode: "position_ratio", value: null },
   { label: "比例 10%", mode: "percent", value: 10 },
   { label: "比例 20%", mode: "percent", value: 20 },
   { label: "比例 30%", mode: "percent", value: 30 },
@@ -35,15 +37,36 @@ export default function FollowModal({
   const router = useRouter();
   const [form, setForm] = useState({
     leverage: 10,
+    leverageMode: "fixed" as "fixed" | "follow" | "max",
     margin_mode: "isolated",
     ratio: "比例 20%",
     fixedAmount: 500,
+    fallbackPercent: 20,
+    syncOnJoin: "new_only" as "new_only" | "sync_existing",
     maxNotional: 10000,
     paper: false,
+    paperStartBalance: 10000,
   });
   const [formMsg, setFormMsg] = useState("");
+  // ★ 多账户扩容：同一交易所可绑定多个 API Key，跟单时可选择用哪个账户
+  const [boundKeys, setBoundKeys] = useState<Array<{ id: number; exchange: string; label?: string | null }>>([]);
+  const [apiKeyId, setApiKeyId] = useState<number | null>(null);
+  const strategyId = strategy?.id;
+  const strategyExchange = strategy?.exchange;
+  useEffect(() => {
+    if (!tokenStore.access) return;
+    apiFetch<{ items: Array<{ id: number; exchange: string; label?: string | null }> }>("/v1/apikeys", {}, tokenStore.access)
+      .then((r) => {
+        const items = r.items ?? [];
+        setBoundKeys(items);
+        const pool = strategyExchange ? items.filter((k) => k.exchange === strategyExchange) : items;
+        setApiKeyId(pool[0]?.id ?? null);
+      })
+      .catch(() => setBoundKeys([]));
+  }, [strategyId, strategyExchange]);
   if (!strategy) return null;
   const s = strategy;
+  const keyPool = s.exchange ? boundKeys.filter((k) => k.exchange === s.exchange) : boundKeys;
 
   async function createBot() {
     setFormMsg("");
@@ -65,17 +88,32 @@ export default function FollowModal({
           return;
         }
       }
-      const keys = await apiFetch<{ items: Array<{ exchange: string; id: number }> }>("/v1/apikeys", {}, tokenStore.access);
-      // 跨所跟单：绑定任意交易所 API 即可跟单任意信号源，优选 Gate
-      const bound = keys.items ?? [];
-      const key = bound.find((k) => k.exchange === "gate") ?? bound[0];
-      if (!key) {
-        setFormMsg("请先到「我的账户」绑定任一交易所 API Key 后再开启跟单");
+      let keys = boundKeys;
+      if (keys.length === 0) {
+        const r = await apiFetch<{ items: Array<{ id: number; exchange: string; label?: string | null }> }>("/v1/apikeys", {}, tokenStore.access);
+        keys = r.items ?? [];
+        setBoundKeys(keys);
+      }
+      // ★ 与后端跨所校验保持一致：实盘只能用策略所属交易所的 API Key；多账户按选择命中
+      const pool = s.exchange ? keys.filter((k) => k.exchange === s.exchange) : keys;
+      const key = pool.find((k) => k.id === apiKeyId) ?? pool[0] ?? (s.exchange ? undefined : keys[0]);
+      // ★ 模拟盘不触达交易所，无需 API Key；实盘必须绑定
+      if (!key && !form.paper) {
+        setFormMsg(`请先到「我的账户」绑定 ${(s.exchange ?? "对应交易所").toUpperCase()} API Key 后再开启实盘跟单，或勾选模拟盘免 Key 体验`);
+        return;
+      }
+      const exchange = s.exchange ?? key?.exchange ?? "gate";
+      if (form.paper && !(form.paperStartBalance > 0)) {
+        setFormMsg("请输入大于 0 的模拟盘初始资金");
         return;
       }
       const ratio = RATIO_OPTIONS.find((o) => o.label === form.ratio) ?? RATIO_OPTIONS[2];
       if (ratio.mode === "fixed" && !(form.fixedAmount > 0)) {
         setFormMsg("请输入大于 0 的固定跟单金额");
+        return;
+      }
+      if (ratio.mode === "position_ratio" && !(form.fallbackPercent > 0 && form.fallbackPercent <= 100)) {
+        setFormMsg("兜底比例需在 1-100 之间");
         return;
       }
       if (!(form.maxNotional > 0)) {
@@ -87,14 +125,18 @@ export default function FollowModal({
         {
           method: "POST",
           body: JSON.stringify({
-            strategy_id: s.id, exchange: key.exchange, api_key_id: key.id,
+            strategy_id: s.id, exchange,
+            api_key_id: key?.id ?? null,
             amount_mode: ratio.mode,
-            percent: ratio.mode === "percent" ? ratio.value : null,
+            percent: ratio.mode === "percent" ? ratio.value : ratio.mode === "position_ratio" ? form.fallbackPercent : null,
             fixed_amount_usdt: ratio.mode === "fixed" ? form.fixedAmount : null,
             leverage: form.leverage,
+            leverage_mode: form.leverageMode,
+            sync_on_join: form.syncOnJoin,
             margin_mode: form.margin_mode,
             max_total_position_usdt: form.maxNotional,
             paper: form.paper,
+            paper_start_balance: form.paper ? form.paperStartBalance : null,
           }),
         },
         tokenStore.access
@@ -122,16 +164,42 @@ export default function FollowModal({
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
           <div>
-            <label className="label">杠杆倍数</label>
-            <select className="input" value={form.leverage} onChange={(e) => setForm({ ...form, leverage: Number(e.target.value) })}>
-              {[10, 5, 3, 1].map((lv) => <option key={lv} value={lv}>{lv}×</option>)}
+            <label className="label">杠杆模式</label>
+            <select className="input" value={form.leverageMode} onChange={(e) => setForm({ ...form, leverageMode: e.target.value as "fixed" | "follow" | "max" })}>
+              <option value="fixed">固定杠杆</option>
+              <option value="follow">跟随交易员杠杆</option>
+              <option value="max">该币种最大杠杆</option>
             </select>
           </div>
+          <div>
+            <label className="label">{form.leverageMode === "fixed" ? "杠杆倍数" : "兜底杠杆（信号/接口取不到时）"}</label>
+            <select className="input" value={form.leverage} disabled={form.leverageMode !== "fixed"} onChange={(e) => setForm({ ...form, leverage: Number(e.target.value) })}>
+              {[125, 100, 50, 20, 10, 5, 3, 1].map((lv) => <option key={lv} value={lv}>{lv}×</option>)}
+            </select>
+          </div>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
           <div>
             <label className="label">保证金模式</label>
             <select className="input" value={form.margin_mode} onChange={(e) => setForm({ ...form, margin_mode: e.target.value })}>
               <option value="isolated">逐仓</option>
               <option value="cross">全仓</option>
+            </select>
+          </div>
+          <div>
+            <label className="label">交易账户（同交易所多账户时选择）</label>
+            <select
+              className="input"
+              value={apiKeyId ?? ""}
+              onChange={(e) => setApiKeyId(e.target.value ? Number(e.target.value) : null)}
+              disabled={keyPool.length <= 1}
+            >
+              {keyPool.length === 0 && <option value="">未绑定（需先绑定 API）</option>}
+              {keyPool.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {(k.label || "默认账户")} · #{k.id}
+                </option>
+              ))}
             </select>
           </div>
         </div>
@@ -154,6 +222,25 @@ export default function FollowModal({
               />
             </div>
           )}
+          {RATIO_OPTIONS.find((o) => o.label === form.ratio)?.mode === "position_ratio" && (
+            <div>
+              <label className="label">兜底比例（信号无仓位占比时）</label>
+              <input
+                className="input"
+                type="number" min={1} max={100}
+                value={form.fallbackPercent}
+                onChange={(e) => setForm({ ...form, fallbackPercent: Number(e.target.value) })}
+                placeholder="默认 20%"
+              />
+            </div>
+          )}
+        </div>
+        <div>
+          <label className="label">加入时的已有仓位</label>
+          <select className="input" value={form.syncOnJoin} onChange={(e) => setForm({ ...form, syncOnJoin: e.target.value as "new_only" | "sync_existing" })}>
+            <option value="new_only">仅跟新单（推荐，不处理历史持仓）</option>
+            <option value="sync_existing">同步当前已开仓位（只归属展示，不下单）</option>
+          </select>
         </div>
         <div>
           <label className="label">单笔最大名义价值（风控上限）</label>
@@ -167,8 +254,20 @@ export default function FollowModal({
         </div>
         <label className="label" style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", marginBottom: 0 }}>
           <input type="checkbox" checked={form.paper} onChange={(e) => setForm({ ...form, paper: e.target.checked })} />
-          模拟盘（沙箱验证，不触达真实资金）
+          模拟盘（沙箱验证，不触达真实资金，无需 API Key）
         </label>
+        {form.paper && (
+          <div>
+            <label className="label">模拟盘初始资金（USDT）</label>
+            <input
+              className="input"
+              type="number" min={1}
+              value={form.paperStartBalance}
+              onChange={(e) => setForm({ ...form, paperStartBalance: Number(e.target.value) })}
+              placeholder="例：10000"
+            />
+          </div>
+        )}
         <div style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: 12, borderRadius: 6, background: "rgba(234,179,8,0.08)", border: "1px solid rgba(234,179,8,0.3)", fontSize: 12, color: "var(--warning)" }}>
           <span>⚠</span>
           <span>本策略为高风险合约交易，历史最大回撤 {strategy.max_drawdown.toFixed(1)}%。我已阅读并同意<Link href="/terms" style={{ color: "var(--warning)" }}>风险揭示</Link>。</span>

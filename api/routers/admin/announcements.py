@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
-from api.core.errors import NotFoundError
+from api.core.errors import NotFoundError, ValidationError
 from api.deps import DbDep, require_admin
 from api.models.announcement import Announcement
 from api.services.audit.service import AuditService
@@ -19,6 +19,15 @@ class AnnouncementIn(BaseModel):
     body: str | None = Field(default=None, max_length=8000)
     level: str = Field(default="info", pattern="^(info|warning|critical)$")
     pinned: bool = False
+
+
+class AnnouncementPatch(BaseModel):
+    """局部更新载荷：只需提交要变更的字段，未提交字段保持原值。"""
+
+    title: str | None = Field(default=None, min_length=1, max_length=128)
+    body: str | None = Field(default=None, max_length=8000)
+    level: str | None = Field(default=None, pattern="^(info|warning|critical)$")
+    pinned: bool | None = None
 
 
 class StatusIn(BaseModel):
@@ -72,21 +81,27 @@ async def create_announcement(body: AnnouncementIn, db: DbDep = None, admin=Depe
 
 @router.patch("/{announcement_id}")
 async def update_announcement(
-    announcement_id: int, body: AnnouncementIn, db: DbDep = None, admin=Depends(require_admin)
+    announcement_id: int, body: AnnouncementPatch, db: DbDep = None, admin=Depends(require_admin)
 ) -> dict:
     record = await db.get(Announcement, announcement_id)
     if record is None:
         raise NotFoundError("公告不存在")
-    before = {"title": record.title, "level": record.level, "pinned": record.pinned}
-    record.title = body.title
-    record.body = body.body
-    record.level = body.level
-    record.pinned = body.pinned
+    data = body.model_dump(exclude_unset=True)
+    if not data:
+        return _to_dict(record)
+    if "title" in data and data["title"] is None:
+        raise ValidationError("title 不能为空")
+    before: dict = {}
+    after: dict = {}
+    for field, value in data.items():
+        before[field] = getattr(record, field)
+        setattr(record, field, value)
+        after[field] = value
     await db.commit()
     await AuditService(db).log(
         actor_id=admin["id"], action="announcement.update",
         target_type="announcement", target_id=str(announcement_id),
-        before=before, after={"title": record.title, "level": record.level, "pinned": record.pinned},
+        before=before, after=after,
     )
     return _to_dict(record)
 

@@ -16,17 +16,24 @@ class CopyBot(TimestampMixin, Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     strategy_id: Mapped[int] = mapped_column(ForeignKey("strategies.id"))
     exchange: Mapped[str] = mapped_column(String(16))
-    api_key_id: Mapped[int] = mapped_column(ForeignKey("api_keys.id"))
-    amount_mode: Mapped[str] = mapped_column(String(16), default="percent")  # fixed / percent
+    # ★ 模拟盘不触达交易所，无需 API Key（实盘由应用层强制要求）
+    api_key_id: Mapped[int | None] = mapped_column(ForeignKey("api_keys.id"), nullable=True)
+    amount_mode: Mapped[str] = mapped_column(String(16), default="percent")  # fixed / percent / position_ratio
     fixed_amount_usdt: Mapped[float | None] = mapped_column(Float, nullable=True)
     percent: Mapped[float | None] = mapped_column(Float, nullable=True)
     leverage: Mapped[int] = mapped_column(Integer, default=10)
+    # ★ 杠杆三模式（对齐竞品）：fixed=固定；follow=跟随交易员信号；max=该币种最大杠杆
+    leverage_mode: Mapped[str] = mapped_column(String(16), default="fixed", server_default="fixed")
+    # ★ 加入时的仓位策略：new_only=仅跟新单；sync_existing=同步当前已开仓位
+    sync_on_join: Mapped[str] = mapped_column(String(16), default="new_only", server_default="new_only")
     margin_mode: Mapped[str] = mapped_column(String(16), default="isolated")  # isolated / cross（★ G07）
     max_total_position_usdt: Mapped[float] = mapped_column(Float, default=10_000)
     virtual_locked_usdt: Mapped[float] = mapped_column(Float, default=0)
     status: Mapped[str] = mapped_column(String(16), default="active")  # active / paused / stopped
     # ★ M6 T6.2 沙箱：模拟盘不触达真实交易所
     paper: Mapped[bool] = mapped_column(Boolean, default=False)
+    # ★ 模拟盘初始资金（USDT），重置接口可改
+    paper_start_balance: Mapped[float] = mapped_column(Float, default=10_000.0, server_default="10000")
 
 
 class CopyOrder(Base):

@@ -120,7 +120,7 @@ async def _run() -> None:
                             prices[_stored_symbol(t.get("contract", ""))] = last
                     if prices:
                         async with factory() as db:
-                            updated = await PaperBroker(db).update_marks(prices)
+                            updated = await PaperBroker(db).update_marks(prices, exchange="gate")
                         if updated:
                             logger.info("gate ws update_marks: %d positions", updated)
         except Exception:  # noqa: BLE001 断线/解析失败重连，不影响 API 服务

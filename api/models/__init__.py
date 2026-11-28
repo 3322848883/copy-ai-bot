@@ -6,7 +6,7 @@ from api.models.exchange import (
     PlatformPool,
     ExchangeInviteCode,
 )
-from api.models.signal import SourceSignal, Trader, Strategy, TraderProfile
+from api.models.signal import SourceSignal, Trader, Strategy, TraderProfile, StrategyReview
 from api.models.bot import CopyBot, CopyOrder, PositionSnapshot
 from api.models.billing import (
     Subscription,
@@ -18,6 +18,8 @@ from api.models.billing import (
 )
 from api.models.audit import AuditEvent, Notification
 from api.models.announcement import Announcement
+from api.models.notify import UserNotifyChannel, NotifyLog
+from api.models.support import SupportTicket
 
 __all__ = [
     "User",
@@ -32,6 +34,7 @@ __all__ = [
     "Trader",
     "Strategy",
     "TraderProfile",
+    "StrategyReview",
     "CopyBot",
     "CopyOrder",
     "PositionSnapshot",
@@ -44,4 +47,7 @@ __all__ = [
     "AuditEvent",
     "Notification",
     "Announcement",
+    "UserNotifyChannel",
+    "NotifyLog",
+    "SupportTicket",
 ]

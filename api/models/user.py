@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from api.db.base import Base, TimestampMixin
@@ -54,11 +54,11 @@ class ApiKey(TimestampMixin, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     exchange: Mapped[str] = mapped_column(String(16))
+    # ★ 多账户扩容：同一交易所可绑定多个 API Key（账户备注用于区分）
+    label: Mapped[str | None] = mapped_column(String(64), nullable=True)
     ciphertext: Mapped[str] = mapped_column(Text)
     nonce: Mapped[str] = mapped_column(String(64))
     tag: Mapped[str] = mapped_column(String(64))
     aad: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), default="active")
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-
-    __table_args__ = (UniqueConstraint("user_id", "exchange", name="uq_api_key_user_exchange"),)

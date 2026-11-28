@@ -169,10 +169,20 @@ from api.routers.v1 import announcements as announcements_router  # noqa: E402
 app.include_router(notifications_router.router, prefix=settings.api_prefix)
 app.include_router(announcements_router.router, prefix=settings.api_prefix)
 
+# ── 外部消息推送（渠道绑定 / 测试 / 微信绑定码 / 发送日志）──
+from api.routers.v1 import notify as notify_router  # noqa: E402
+
+app.include_router(notify_router.router, prefix=settings.api_prefix)
+
 # ── 公开平台配置（免鉴权：邀请奖励/确认数/订单时限/提现参数/客服联系）──
 from api.routers.v1 import config as config_router  # noqa: E402
 
 app.include_router(config_router.router, prefix=settings.api_prefix)
+
+# ── P1 客服工单 ──
+from api.routers.v1 import support as support_router  # noqa: E402
+
+app.include_router(support_router.router, prefix=settings.api_prefix)
 
 # ── M6 P0 路由注册（首页数据看板 + WebSocket 实时推送）──
 from api.routers.v1 import dashboard as dashboard_router  # noqa: E402
@@ -199,6 +209,7 @@ from api.routers.admin import settings as admin_settings  # noqa: E402
 from api.routers.admin import announcements as admin_announcements  # noqa: E402
 from api.routers.admin import admins as admin_admins  # noqa: E402
 from api.routers.admin import subscriptions as admin_subscriptions  # noqa: E402
+from api.routers.admin import support as admin_support  # noqa: E402
 
 app.include_router(admin_auth.router, prefix=settings.admin_prefix)
 app.include_router(admin_users.router, prefix=settings.admin_prefix)
@@ -217,3 +228,4 @@ app.include_router(admin_settings.router, prefix=settings.admin_prefix)
 app.include_router(admin_announcements.router, prefix=settings.admin_prefix)
 app.include_router(admin_admins.router, prefix=settings.admin_prefix)
 app.include_router(admin_subscriptions.router, prefix=settings.admin_prefix)
+app.include_router(admin_support.router, prefix=settings.admin_prefix)

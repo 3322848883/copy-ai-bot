@@ -12,7 +12,7 @@ from api.exchange_clients.registry import get_adapter
 from api.models.bot import CopyBot, CopyOrder
 from api.models.signal import SourceSignal
 from api.models.user import ApiKey
-from api.services.apikeyvault.service import ApiKeyVaultService
+from api.services.apikeyvault.service import decrypt_credentials
 from api.services.copyengine.service import CopyEngine
 from api.services.executor.service import ExecResult
 from api.workers.celery_app import celery_app
@@ -56,13 +56,17 @@ async def _reconcile_uncertain_orders() -> str:
                     api_row = await db.get(ApiKey, bot.api_key_id) if bot else None
                     if not bot or not sig or not api_row or api_row.status != "active":
                         continue
-                    plain = ApiKeyVaultService(get_settings().vault_key_hex).decrypt(
-                        api_row.ciphertext, api_row.nonce, api_row.tag, api_row.aad
+                    api_key, api_secret, passphrase = decrypt_credentials(
+                        get_settings().vault_key_hex, api_row
                     )
-                    api_key, _, api_secret = plain.partition("\n")
                     adapter = get_adapter(bot.exchange)
                     lookup_id = order.exchange_order_id or order.client_order_id
-                    result = await adapter.fetch_order(lookup_id, api_key, api_secret)
+                    # ★ OKX / Bitget 查单同样需要 passphrase；旧实现重复查询两次，
+                    #   第二次漏传 passphrase，导致这两家对账恒失败。
+                    result = await adapter.fetch_order(
+                        lookup_id, api_key, api_secret,
+                        symbol=sig.symbol, passphrase=passphrase,
+                    )
                     if result is None:
                         continue
                     if result.status == "filled" and result.filled_qty > 0:

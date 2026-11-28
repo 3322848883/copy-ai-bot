@@ -49,9 +49,9 @@ STRATEGY_RISK_DEFAULTS = {
     "max_drawdown_pct": 25.0,
 }
 
-# ★ M6 T8：当前已具备「信号源采集适配器」的交易所（scrapers/adapters 仅实现 gate）
-#   其余所（binance/okx/bybit/bitget）只支持人工导入待选池，真正采集待接入。
-COLLECTOR_READY_EXCHANGES = {"gate": True}
+# ★ M6 T8：当前已具备「信号源采集适配器」的交易所
+#   gate=快照差分；binance=成交驱动（2026-11 移植）；其余所仅支持人工导入待选池。
+COLLECTOR_READY_EXCHANGES = {"gate": True, "binance": True}
 
 
 def _redis():
@@ -271,6 +271,50 @@ async def import_source(body: ImportIn, db: DbDep = None, admin=Depends(require_
     if exchange not in accepted:
         raise ValidationError(f"不支持的交易所: {exchange}，应在 {sorted(accepted)}")
 
+    # ★ 币安：用官方 public chart-data 直连校验 portfolioId（无需 WAF 浏览器）
+    #   verified=None 表示网络异常未验证（放行人工录入）；False 表示接口确认 ID 无效（拒绝）
+    binance_verified: bool | None = None
+    if exchange == "binance":
+        import httpx
+
+        from api.core.config import get_settings
+
+        if not trader_id.isdigit():
+            raise ValidationError(
+                "币安 portfolioId 应为纯数字，可从带单详情页 URL 获取："
+                "binance.com/zh-CN/copy-trading/lead-details/{portfolioId}"
+            )
+        settings = get_settings()
+        client_kwargs: dict = {
+            "timeout": httpx.Timeout(15.0),
+            "headers": {"Accept": "application/json", "User-Agent": "Mozilla/5.0"},
+        }
+        if settings.binance_proxy_url:
+            client_kwargs["proxy"] = settings.binance_proxy_url
+        try:
+            async with httpx.AsyncClient(**client_kwargs) as client:
+                resp = await client.get(
+                    "https://www.binance.com/bapi/futures/v1/public/future/copy-trade/"
+                    "lead-portfolio/chart-data",
+                    params={"dataType": "ROI", "portfolioId": trader_id, "timeRange": "30D"},
+                )
+            if resp.status_code == 200:
+                data = (resp.json() or {}).get("data") or []
+                # ★ 不存在的 portfolioId 也会返回 30 个点但 value 全为 0，
+                #   必须要求「存在非零值」才算校验通过
+                try:
+                    binance_verified = any(
+                        abs(float(row.get("value") or 0)) > 0 for row in data
+                    )
+                except (TypeError, ValueError, AttributeError):
+                    binance_verified = False
+        except Exception:  # noqa: BLE001 网络异常不阻断，标记未验证
+            binance_verified = None
+        if binance_verified is False:
+            raise ValidationError(
+                "币安 portfolioId 校验失败：官方接口查不到该带单员的收益曲线（全为 0），请确认 ID"
+            )
+
     existing_strategy = await db.scalar(
         select(Strategy).join(Trader, Trader.id == Strategy.trader_id).where(
             Trader.exchange == exchange, Trader.trader_id == trader_id
@@ -287,6 +331,22 @@ async def import_source(body: ImportIn, db: DbDep = None, admin=Depends(require_
     store = SignalStore(db)
     trader = await store.upsert_trader(exchange, trader_id, name=body.name, followers=body.followers)
     await db.commit()
+
+    # ★ 币安：导入即触发后台回填（官方曲线/平仓历史/昵称），管理员无需再手动跑任务
+    backfill_triggered = False
+    if exchange == "binance":
+        try:
+            from api.workers.binance_history import backfill_binance_history
+
+            backfill_binance_history.delay(trader_id=trader_id, max_pages=3)
+            backfill_triggered = True
+        except Exception as exc:  # noqa: BLE001 队列不可用不阻断导入
+            import logging
+
+            logging.getLogger("signal-saas.admin").warning(
+                "binance backfill 触发失败 %s: %s", trader_id, exc
+            )
+
     await AuditService(db).log(
         actor_id=admin["id"], action="signal_source.import",
         target_type="trader", target_id=f"{exchange}:{trader_id}",
@@ -299,7 +359,13 @@ async def import_source(body: ImportIn, db: DbDep = None, admin=Depends(require_
         "exchange": exchange,
         "trader_id": trader_id,
         "collector_ready": COLLECTOR_READY_EXCHANGES.get(exchange, False),
-        "message": f"已加入 {exchange.upper()} 待选池，请在待选池完成审核上架",
+        "verified": binance_verified,
+        "backfill_triggered": backfill_triggered,
+        "message": (
+            f"已加入 BINANCE 待选池，已触后台回填（昵称/收益曲线约 1 分钟可用）"
+            if exchange == "binance" and backfill_triggered
+            else f"已加入 {exchange.upper()} 待选池，请在待选池完成审核上架"
+        ),
     }
 
 

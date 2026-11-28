@@ -171,6 +171,19 @@ async def _poll_live_loop(*, continuous: bool = False) -> str:
                 _redis_set_float("signal:poller:heartbeat", time.time())
             except Exception as exc:  # noqa: BLE001 单轮失败不中断循环
                 logger.error("signal.poll_live 单轮失败: %s", exc)
+                # ★ 运营告警：同一小时同类型只发一次（dedupe 按小时桶）
+                try:
+                    from api.db.session import get_session_factory
+                    from api.services.notification.fanout import NotifyFanoutService
+
+                    async with get_session_factory()() as alert_db:
+                        await NotifyFanoutService(alert_db).notify_operator(
+                            "Gate 采集失败", "ERROR",
+                            f"Gate 单轮采集失败：{type(exc).__name__}，请检查代理/登录会话",
+                            target="gate",
+                        )
+                except Exception:  # noqa: BLE001
+                    pass
             rounds += 1
             last_sync = _redis_get_float(_SYNC_TS_KEY)
             if last_sync is None or (time.time() - last_sync) >= SYNC_INTERVAL:
@@ -319,8 +332,11 @@ async def _poll_live_round(feed, *, reconcile: bool = False) -> int:
     return total
 
 
-async def _load_leader_modes(db) -> tuple[list[str], set[str]]:
+async def _load_leader_modes(db, exchange: str = "gate") -> tuple[list[str], set[str]]:
     """加载活跃机器人监控的带单员及其差分模式（poll 与 reconcile 共用）。
+
+    ★ 按交易所隔离：Gate 快照差分与币安成交驱动各自只处理本所交易员，
+      否则 Gate poller 会拿币安 portfolioId 去请求 Gate 接口。
 
     ★ 模式判定以 Strategy.source 为准（持久数据，sync_followed_leaders 维护）：
       source='B' → 模式2 镜像差分；'A'（或未标记）→ 模式1 公开差分。
@@ -339,7 +355,7 @@ async def _load_leader_modes(db) -> tuple[list[str], set[str]]:
             select(Trader.trader_id, Strategy.source)
             .join(Strategy, Strategy.trader_id == Trader.id)
             .join(CopyBot, CopyBot.strategy_id == Strategy.id)
-            .where(CopyBot.status == "active")
+            .where(CopyBot.status == "active", Trader.exchange == exchange)
         )
     ).all()
     configured = set(get_settings().signal_follower_leader_ids)
@@ -353,7 +369,12 @@ async def _load_leader_modes(db) -> tuple[list[str], set[str]]:
     return list(leaders), follower_ids
 
 
-async def _handle_events(db, events_map: dict[str, list], follower_ids: set[str] | None = None) -> int:
+async def _handle_events(
+    db,
+    events_map: dict[str, list],
+    follower_ids: set[str] | None = None,
+    exchange: str = "gate",
+) -> int:
     """把差分事件统一落库 + 交给 CopyEngine 执行（_poll_live_round 与 _reconcile_once 共用）。
 
     ★ source_mode 按 leader_id 归属判定：∈ follower_ids → "B"（模式2 跟单），
@@ -362,6 +383,7 @@ async def _handle_events(db, events_map: dict[str, list], follower_ids: set[str]
        自行读静态配置会与调用方集合不一致，跟单 leader 被错标为模式 A。
     ★ 统一标记 "A"/"B"：风控引擎与 SignalStore 的延迟红线按 "A"/"B" 判定，历史
        "F" 标记会绕过全部延迟红线（风控裸奔）。
+    ★ exchange：Gate 快照差分与币安成交驱动共用此落库/派发逻辑，按来源交易所隔离。
     """
     from datetime import datetime, timezone
 
@@ -372,15 +394,18 @@ async def _handle_events(db, events_map: dict[str, list], follower_ids: set[str]
 
     if follower_ids is None:
         follower_ids = set(get_settings().signal_follower_leader_ids)
+    # Gate 保持历史去重键格式（避免上线后 reconcile 重放）；其他交易所加前缀隔离
+    key_prefix = "feed" if exchange == "gate" else f"feed-{exchange}"
     total = 0
     for ev in [e for evs in events_map.values() for e in evs]:
         if _is_test_symbol(ev.symbol):  # ★ 测试符号兜底过滤
             logger.info("poll_live: drop test symbol %s", ev.symbol)
             continue
         is_mode_b = ev.trader_id in follower_ids
+        percent = 0.0 if ev.percent is None else ev.percent
         dedupe_key = (
-            f"feed-{ev.trader_id}-{ev.symbol}-{ev.action}-"
-            f"{int(ev.at.timestamp() * 1000)}-{ev.percent:.12g}"
+            f"{key_prefix}-{ev.trader_id}-{ev.symbol}-{ev.action}-"
+            f"{int(ev.at.timestamp() * 1000)}-{percent:.12g}"
         )
         # 实时 feed 不经过 SignalStore，因此必须在这里做持久化去重。
         # 旧逻辑依赖唯一约束抛错，会中断整轮并连带漏掉后续交易员信号。
@@ -391,7 +416,7 @@ async def _handle_events(db, events_map: dict[str, list], follower_ids: set[str]
             logger.info("poll_live: duplicate event skipped key=%s", dedupe_key)
             continue
         sig = SourceSignal(
-            exchange="gate",
+            exchange=exchange,
             source_trader_id=ev.trader_id,
             symbol=ev.symbol,
             side=ev.side,  # ★ 模式2 真实方向；模式1 默认 long
@@ -416,6 +441,30 @@ async def _handle_events(db, events_map: dict[str, list], follower_ids: set[str]
         db.add(sig)
         await db.flush()
         await db.refresh(sig)
+        # ★ 源成交价（非持久化字段）：供执行侧换算下单数量 / 模拟盘成交价。
+        #   币安代币化股票等符号在平台行情源可能不存在，缺价会导致开仓直接失败。
+        if ev.price and ev.price > 0:
+            sig._price = float(ev.price)
+        # ★ 陈旧信号保护：停机补采/窗口回放会带回数小时前的成交。
+        #   超过 signal_max_age_seconds 只归档不跟单；close 例外（迟到平仓优于仓位裸露）。
+        try:
+            from api.services.settings import service as settings_svc
+
+            if exchange == "binance":
+                # ★ 币安只有成交历史接口，索引延迟通常 2~3 分钟（偶发更久）。
+                #   沿用 180s 会把正常的币安开仓当“陈旧信号”丢弃，跟单永远不开仓。
+                max_age = int(settings_svc.get_rule("signal_max_age_seconds_binance") or 900)
+            else:
+                max_age = int(settings_svc.get_rule("signal_max_age_seconds") or 180)
+        except Exception:  # noqa: BLE001 配置异常时用默认值
+            max_age = 900 if exchange == "binance" else 180
+        age_seconds = (datetime.now(timezone.utc) - ev.at).total_seconds()
+        if max_age > 0 and age_seconds > max_age and ev.action != "close":
+            logger.warning(
+                "stale signal archived only: id=%s trader=%s %s %s age=%.0fs max=%ss",
+                sig.id, ev.trader_id, ev.symbol, ev.action, age_seconds, max_age,
+            )
+            continue
         orders = await CopyEngine(db).handle_signal(sig)
         logger.info(
             "signal dispatched: id=%s mode=%s trader=%s symbol=%s action=%s source_at=%s orders=%s",
@@ -817,6 +866,23 @@ async def _write_live_positions(scraper, trader_ids: list[str]) -> int:
                 ex=LIVE_POS_TTL,
             )
             pipe.set(f"gate:leader:live_pos:ts:{tid}", str(_time.time()), ex=120)
+            # ★ 成本快照（7 天）：收益读取侧用公共行情现算，采集停摆也不会立即丢实时收益
+            cost_rows = [
+                {
+                    "symbol": p.get("symbol"),
+                    "side": p.get("side"),
+                    "size": p.get("qty"),
+                    "avg_price": p.get("entry_price"),
+                    "margin_usdt": p.get("margin_usdt"),
+                }
+                for p in positions
+                if isinstance(p, dict) and p.get("qty") and p.get("entry_price")
+            ]
+            pipe.set(
+                f"gate:leader:cost:{tid}",
+                json.dumps({"ts": _time.time(), "exchange": "gate", "positions": cost_rows}),
+                ex=7 * 24 * 3600,
+            )
             await pipe.execute()
             written += 1
     finally:
@@ -981,6 +1047,13 @@ async def _refresh_listed_profiles() -> dict[str, int]:
                         )
                     except Exception as exc:  # noqa: BLE001 回填失败不阻断
                         logger.warning("profit_chart %s fail: %s", trader.trader_id, exc)
+                    # ★ 曲线兜底（官方 profit_chart 失效时）：用已平仓记录按日聚合
+                    try:
+                        from api.services.strategies.curve import rebuild_curve_from_profile
+
+                        stats["chart_rows"] += await rebuild_curve_from_profile(db, trader)
+                    except Exception as exc:  # noqa: BLE001 兜底失败不阻断
+                        logger.warning("curve fallback %s fail: %s", trader.trader_id, exc)
                     # ★ 逐交易员提交（原最后统一提交）：ingest 撞重复 key 的 rollback
                     #   会把事务里攒着的画像/差分信号一并回滚，逐个提交互不影响
                     await db.commit()

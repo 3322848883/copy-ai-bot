@@ -19,6 +19,7 @@ KEY_DAILY_LOSS_LIMIT = "risk:daily_loss_limit"
 RISK_RULES: dict[str, dict] = {
     "delay_red_line_a": {"default": 10, "label": "跟单延迟红线·模式A", "unit": "s", "group": "延迟红线"},
     "delay_red_line_b": {"default": 5, "label": "跟单延迟红线·模式B", "unit": "s", "group": "延迟红线"},
+    "delay_red_line_binance": {"default": 240, "label": "跟单延迟红线·币安（成交历史延迟）", "unit": "s", "group": "延迟红线"},
     "notional_limit": {"default": 10000, "label": "单机器人名义上限", "unit": "USDT", "group": "名义上限"},
     "whitelist_exempt": {"default": True, "label": "白名单豁免", "unit": "", "group": "名义上限", "bool": True},
     "min_withdrawal": {"default": 10, "label": "最低提现", "unit": "USDT", "group": "提现风控"},

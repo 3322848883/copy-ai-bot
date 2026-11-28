@@ -59,6 +59,9 @@ export default function WithdrawPage() {
   // ★ 提现记录 + 展开详情
   const [records, setRecords] = useState<WdItem[]>([]);
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  // ★ 详情弹窗（按单号拉取 GET /v1/withdrawals/{id}，含管理员后台最新状态）
+  const [detail, setDetail] = useState<WdItem | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
   // ★ 二次确认弹窗
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -111,6 +114,19 @@ export default function WithdrawPage() {
       setErr(e instanceof Error ? e.message : "提交失败");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function openDetail(id: number) {
+    setDetailLoading(true);
+    setDetail(records.find((r) => r.id === id) ?? null);
+    try {
+      const d = await apiFetch<WdItem>(`/v1/withdrawals/${id}`, {}, tokenStore.access);
+      setDetail({ ...d, created_at: d.created_at ?? null });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "加载提现详情失败");
+    } finally {
+      setDetailLoading(false);
     }
   }
 
@@ -274,7 +290,12 @@ export default function WithdrawPage() {
                           <td>{NET_LABEL[wd.network] || wd.network}</td>
                           <td>
                             <span className={`badge ${st.cls}`}>{st.label}</span>
-                            <span style={{ marginLeft: 6, fontSize: 10, color: "var(--tertiary)" }}>{open ? "收起" : "详情"}</span>
+                            <span
+                              style={{ marginLeft: 6, fontSize: 10, color: "var(--accent)", cursor: "pointer" }}
+                              onClick={(e) => { e.stopPropagation(); void openDetail(wd.id); }}
+                            >
+                              详情
+                            </span>
                           </td>
                         </tr>
                       );
@@ -375,6 +396,50 @@ export default function WithdrawPage() {
               <button className="btn btn-primary" style={{ flex: 1 }} onClick={confirmSubmit} disabled={busy}>
                 {busy ? "提交中…" : "确认提交"}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 提现单详情弹窗（GET /v1/withdrawals/{id}） */}
+      {detail && (
+        <div
+          style={{ position: "fixed", inset: 0, background: "rgba(7,14,26,0.8)", backdropFilter: "blur(4px)", zIndex: 500, display: "flex", alignItems: "center", justifyContent: "center" }}
+          onClick={() => setDetail(null)}
+        >
+          <div
+            style={{ width: 480, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid var(--rule)", borderRadius: 10, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 12 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ fontSize: 16, fontWeight: 600 }}>提现单 #{detail.id}</div>
+              <button style={{ background: "none", border: "none", color: "var(--muted)", fontSize: 16, cursor: "pointer", padding: 4 }} onClick={() => setDetail(null)}>✕</button>
+            </div>
+            <div className="panel-sub">{detailLoading ? "加载中…" : WD_MSG[detail.status] || "等待管理员审核"}</div>
+            <div style={{ display: "grid", gridTemplateColumns: "110px 1fr", gap: "8px 12px", fontSize: 12 }}>
+              <span style={{ color: "var(--muted)" }}>状态</span>
+              <span><span className={`badge ${(WD_STATUS[detail.status] || { cls: "badge-muted" }).cls}`}>{(WD_STATUS[detail.status] || { label: detail.status }).label}</span></span>
+              <span style={{ color: "var(--muted)" }}>申请金额</span><span>{detail.amount_usdt.toFixed(2)} USDT</span>
+              <span style={{ color: "var(--muted)" }}>手续费</span><span>{detail.fee_usdt.toFixed(2)} USDT</span>
+              <span style={{ color: "var(--muted)" }}>实发金额</span><span>{(detail.amount_usdt - detail.fee_usdt).toFixed(2)} USDT</span>
+              <span style={{ color: "var(--muted)" }}>网络</span><span>{NET_LABEL[detail.network] || detail.network}</span>
+              <span style={{ color: "var(--muted)" }}>收款地址</span><span style={{ wordBreak: "break-all" }}>{detail.address}</span>
+              <span style={{ color: "var(--muted)" }}>提交时间</span><span>{detail.created_at ? new Date(detail.created_at).toLocaleString("zh-CN") : "—"}</span>
+              {detail.tx_hash && (
+                <>
+                  <span style={{ color: "var(--muted)" }}>交易哈希</span>
+                  <span style={{ wordBreak: "break-all", color: "var(--accent)" }}>{detail.tx_hash}</span>
+                </>
+              )}
+              {detail.reject_reason && (
+                <>
+                  <span style={{ color: "var(--muted)" }}>驳回原因</span>
+                  <span style={{ color: "var(--danger)" }}>{detail.reject_reason}</span>
+                </>
+              )}
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
+              <button className="btn btn-secondary" onClick={() => setDetail(null)}>关闭</button>
             </div>
           </div>
         </div>

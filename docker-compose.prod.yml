@@ -47,6 +47,10 @@ services:
   poller:
     environment:
       DATABASE_URL: postgresql+asyncpg://signal:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@db:5432/signal_saas
+  # ★ 币安成交驱动采集常驻进程（生产同样独立于 Gate poller）
+  binance-poller:
+    environment:
+      DATABASE_URL: postgresql+asyncpg://signal:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@db:5432/signal_saas
   consumer:
     environment:
       DATABASE_URL: postgresql+asyncpg://signal:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@db:5432/signal_saas

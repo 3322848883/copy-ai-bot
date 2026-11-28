@@ -25,18 +25,15 @@ class TradeTracker:
         api_row = await self.db.get(ApiKey, bot.api_key_id)
         if api_row is None:
             return None
-        from api.services.apikeyvault.service import ApiKeyVaultService
+        from api.services.apikeyvault.service import decrypt_credentials
 
         from api.core.config import get_settings
 
-        plain = ApiKeyVaultService(get_settings().vault_key_hex).decrypt(
-            api_row.ciphertext, api_row.nonce, api_row.tag, api_row.aad
+        api_key_plain, secret, passphrase = decrypt_credentials(
+            get_settings().vault_key_hex, api_row
         )
-        parts = plain.split("\n", 1)
-        api_key_plain = parts[0]
-        secret = parts[1] if len(parts) > 1 else ""
         adapter = get_adapter(bot.exchange)
-        remote = await adapter.get_position(symbol, api_key_plain, secret)
+        remote = await adapter.get_position(symbol, api_key_plain, secret, passphrase)
         if remote is None:
             # 交易所无仓位 → 本地快照关闭
             local = (

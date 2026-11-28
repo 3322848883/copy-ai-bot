@@ -126,11 +126,22 @@ class StrategyService:
                 series_map.setdefault(pr.trader_id, []).append(pr)
 
         rows: list[dict] = []
+        # ★ 交易所隔离：币安策略只读币安成本/行情，Gate 只读 Gate，避免 ID/符号错配
+        live_pairs: list[tuple[str, str | None]] = []
         for s in strategies:
             trader = await self.db.get(Trader, s.trader_id)
             series = series_map.get(s.trader_id, [])
             profile = series[-1] if series else None
             rows.append(self._strategy_dict(s, trader, profile, series))
+            if trader is not None:
+                live_pairs.append((trader.trader_id, trader.exchange))
+        # ★ 实时收益：批量读成本缓存 + 对应交易所公共行情
+        from api.services.strategies.live_metrics import read_live_metrics_bulk
+
+        live_map = await read_live_metrics_bulk(live_pairs)
+        for row in rows:
+            metrics = live_map.get(str(row.get("trader_id_external")))
+            row["live_metrics"] = metrics.to_dict() if metrics else None
         return rows, len(rows)
 
     # ── ★ G04 上架 ──
@@ -274,10 +285,16 @@ class StrategyService:
 
         ★ 只下架 source='B'（跟单同步自动上架）的策略；'A'（公开广场 G04 审核上架）
         是管理员人工决策，跟单关系变化不得自动下架——否则模式1 上架活不过一个同步周期。
+        ★ 只处理 Gate（source_exchange='gate'）：本方法由 Gate 跟单发现任务调用，
+          若不加交易所过滤，会把币安等其他所的 source='B' 策略误下架。
         """
         strategies = (
             await self.db.execute(
-                select(Strategy).where(Strategy.status == "listed", Strategy.source == "B")
+                select(Strategy).where(
+                    Strategy.status == "listed",
+                    Strategy.source == "B",
+                    Strategy.source_exchange == "gate",
+                )
             )
         ).scalars().all()
         count = 0
@@ -334,6 +351,11 @@ class StrategyService:
         # ★ 已平仓记录（close_position 接口采集）：真实方向/已实现盈亏/开平仓均价，
         #   数据质量远高于信号重放（无价格无盈亏）；对隐藏交易员同样有数据
         data["closed_trades"] = await self._closed_trades(trader)
+        # ★ 实时收益指标：与 positions 同一份 live 缓存，口径统一（无缓存 → None）
+        from api.services.strategies.live_metrics import read_live_metrics
+
+        live = await read_live_metrics(trader.trader_id, trader.exchange) if trader is not None else None
+        data["live_metrics"] = live.to_dict() if live is not None else None
         return data
 
     async def _closed_trades(self, trader: Trader | None, limit: int = 50) -> list[dict]:
@@ -482,7 +504,7 @@ class StrategyService:
 
     @staticmethod
     async def _read_live_positions(trader_id: str, max_age_s: float = 2400) -> list[dict] | None:
-        """读实时持仓缓存 gate:leader:live_pos:{tid}（poll ~50s / refresh 30min 写入）。
+        """读实时持仓缓存（Gate poll/refresh 或币安 poller 写入，TTL 40 分钟）。
 
         返回非空持仓列表（真实方向/价格/盈亏）；空列表/缺失/过期/Redis 故障 → None
         （回退占比基线——空列表多为带单员隐藏持仓 is_hide，占比视图比空白更友好）。
@@ -498,6 +520,9 @@ class StrategyService:
             r = aioredis.from_url(get_settings().redis_url, decode_responses=True)
             try:
                 raw = await r.get(f"gate:leader:live_pos:{trader_id}")
+                if not raw:
+                    # ★ 币安交易员：binance_poller 每轮写持仓快照（含名义/保证金/杠杆）
+                    raw = await r.get(f"binance:leader:live_pos:{trader_id}")
             finally:
                 await r.aclose()
             if not raw:
@@ -543,12 +568,28 @@ class StrategyService:
         except Exception:  # noqa: BLE001 基线缺失不阻断详情
             return None
 
-    # ── 收益曲线（M6 前端补全：基于每日画像快照 roi_all 生成净值曲线）──
+    # ── 收益曲线（币安：官方四区间序列；Gate：每日画像快照 roi_all）──
     async def get_equity_curve(self, strategy_id: int) -> dict:
         """返回按日期升序的累计收益曲线（%），支持 7d/30d/90d/历史 四档。"""
         strategy = await self.db.get(Strategy, strategy_id)
         if strategy is None:
             raise NotFoundError("策略不存在")
+
+        # ★ 币安：官方 chart-data 四区间独立序列（7D/30D/90D/180D），与详情页一致。
+        #   绝不能从 180D 曲线切片归一化——官方各区间是独立计算的。
+        trader = await self.db.get(Trader, strategy.trader_id)
+        if trader is not None and trader.exchange == "binance":
+            from api.services.strategies.binance_roi import read_binance_roi
+
+            cached = await read_binance_roi(trader.trader_id)
+            if cached and cached.get("all"):
+                points = cached["all"]
+                return {
+                    "points": points,
+                    "ranges": {k: cached.get(k, []) for k in ("7d", "30d", "90d", "all")},
+                    "total_points": len(points),
+                }
+
         rows = (
             await self.db.execute(
                 select(TraderProfile)
@@ -653,8 +694,15 @@ class StrategyService:
         series: list[TraderProfile] | None = None,
     ) -> dict:
         m = self._series_metrics(series or [])
+        # ★ 币安：区间收益以官方 chart-data 为准（各区间独立口径），
+        #   不能用 roi_all 序列切片推导；Gate 仍用序列口径保持卡片与曲线一致
+        is_binance = t is not None and t.exchange == "binance"
 
         def _pick(key: str, attr: str) -> float:
+            if is_binance and p is not None:
+                official = getattr(p, attr, None)
+                if official:
+                    return official
             v = m.get(key)
             if v is not None:
                 return v

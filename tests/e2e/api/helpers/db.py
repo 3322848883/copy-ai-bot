@@ -40,25 +40,57 @@ async def prep_trader(exchange: str = "gate", trader_id: str | None = None, name
 
 
 async def set_order_manual(order_id: int) -> int:
-    """支付订单置 manual（submit_tx failed 之后，admin 端点才可处理）。"""
+    """支付订单置 manual（dev 链路或失败单，admin 端点才可处理）。"""
     conn = await _connect()
     try:
         return await conn.execute(
-            "UPDATE payment_orders SET status='manual' WHERE id=$1 AND status='failed'", order_id
+            "UPDATE payment_orders SET status='manual' WHERE id=$1 AND status IN ('pending','failed')", order_id
         )
     finally:
         await conn.close()
 
 
 async def insert_available_reward(owner_id: int, source_user_id: int, amount_usdt: float, order_id: int = 1) -> int:
-    """预插可提现奖励（模拟成熟邀请奖励，避免 verifying 24/48h 等待）。"""
+    """预插可提现奖励（模拟成熟邀请奖励，避免 verifying 24/48h 等待）。
+
+    ★ 幂等：支付确认时系统已自动生成同源订单的 0.5U verifying 奖励，
+      重复运行 e2e 会撞 ix_rewards_source_order 唯一约束——这里直接
+      把该行升级为 available 并补齐金额。
+    """
     conn = await _connect()
     try:
+        row = await conn.fetchrow(
+            "SELECT id FROM rewards WHERE source_payment_order_id=$1", order_id
+        )
+        if row:
+            await conn.execute(
+                "UPDATE rewards SET owner_id=$1, source_user_id=$2, amount_usdt=$3, status='available' WHERE id=$4",
+                owner_id, source_user_id, amount_usdt, row["id"],
+            )
+            return row["id"]
         return await conn.fetchval(
             "INSERT INTO rewards(owner_id, source_user_id, source_payment_order_id, amount_usdt, status)"
             " VALUES($1,$2,$3,$4,'available') RETURNING id",
             owner_id, source_user_id, order_id, amount_usdt,
         )
+    finally:
+        await conn.close()
+
+
+async def prep_platform_address(network: str, address: str) -> None:
+    """预插平台收款地址（支付链路校验用），幂等启用。"""
+    conn = await _connect()
+    try:
+        row = await conn.fetchrow(
+            "SELECT id FROM platform_addresses WHERE network=$1 AND address=$2", network, address
+        )
+        if row:
+            await conn.execute("UPDATE platform_addresses SET status='active' WHERE id=$1", row["id"])
+        else:
+            await conn.execute(
+                "INSERT INTO platform_addresses(network, address, status) VALUES($1,$2,'active')",
+                network, address,
+            )
     finally:
         await conn.close()
 
@@ -117,6 +149,19 @@ async def prep_apikey(user_id: int, exchange: str) -> int:
             "INSERT INTO api_keys(user_id, exchange, ciphertext, nonce, tag, aad, status)"
             " VALUES($1,$2,'e2e_cipher','e2e_nonce','e2e_tag','e2e_aad','active') RETURNING id",
             user_id, exchange,
+        )
+    finally:
+        await conn.close()
+
+
+async def set_identity_normal(user_id: int) -> None:
+    """把用户身份重置为普通用户（清除免订阅豁免），用于「无订阅」负路径。"""
+    conn = await _connect()
+    try:
+        await conn.execute(
+            "UPDATE identities SET identity_type='normal', exchange_invite_code=NULL,"
+            " exchange_invite_status=NULL WHERE user_id=$1",
+            user_id,
         )
     finally:
         await conn.close()

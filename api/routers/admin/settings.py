@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from api.core.errors import ValidationError
 from api.deps import DbDep, get_current_admin, require_admin
+from api.services.notification import templates as notify_tpl
 from api.services.settings import service as settings_svc
 from api.services.audit.service import AuditService
 
@@ -27,6 +28,12 @@ class SnapshotIn(BaseModel):
     data: dict
 
 
+class NotifyTemplatesIn(BaseModel):
+    """通知模板（按类型嵌套）：{SIGNAL: {title, text, ...}, ...}。"""
+
+    templates: dict[str, dict[str, str]]
+
+
 class PlanIn(BaseModel):
     plan_id: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_]+$")
     name: str = Field(min_length=1, max_length=64)
@@ -35,6 +42,9 @@ class PlanIn(BaseModel):
     trial: bool = False
     max_purchase: int | None = None
     enabled: bool = True
+    # ★ 订阅权益：可同时监控的交易员数（null=不限）/ 允许的推送渠道（null=全部）
+    max_bots: int | None = Field(default=None, ge=0)
+    push_channels: list[str] | None = None
 
 
 @router.get("/rules")
@@ -99,6 +109,29 @@ async def set_template(body: TemplateIn, db: DbDep = None, admin=Depends(require
         after={"subject": body.subject},
     )
     return {"key": body.key, "subject": body.subject}
+
+
+# ── 通知模板（信号/订阅/提现/邀请码/奖励/系统）──
+@router.get("/notify-templates")
+async def get_notify_templates(_admin=Depends(get_current_admin)) -> dict:
+    """通知类型 + 当前生效模板 + 默认模板 + 可用变量。"""
+    return notify_tpl.describe()
+
+
+@router.post("/notify-templates")
+async def set_notify_templates(
+    body: NotifyTemplatesIn, db: DbDep = None, admin=Depends(require_admin)
+) -> dict:
+    """保存通知模板（空字符串 = 恢复该字段默认；audit 留痕）。"""
+    notify_tpl.save(body.templates)
+    await AuditService(db).log(
+        actor_id=admin["id"],
+        action="settings.notify_templates_update",
+        target_type="setting",
+        target_id=notify_tpl.TEMPLATE_RULE,
+        after={"types": sorted({key.upper() for key in body.templates})},
+    )
+    return notify_tpl.describe()
 
 
 # ── 订阅套餐 ──

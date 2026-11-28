@@ -139,7 +139,7 @@ async def list_bindings(
 
 async def _set_binding_status(db, admin: dict, user_id: int, new_status: str, action: str) -> dict:
     from api.models.user import Identity
-    from api.services.notification.service import NotificationService
+    from api.services.notification.fanout import NotifyFanoutService
 
     identity = await db.get(Identity, user_id)
     if identity is None or not identity.exchange_invite_code:
@@ -152,16 +152,20 @@ async def _set_binding_status(db, admin: dict, user_id: int, new_status: str, ac
         target_type="identity", target_id=str(user_id),
         before={"status": before}, after={"status": new_status, "code": identity.exchange_invite_code},
     )
-    if new_status == "approved":
-        await NotificationService(db).push(
-            user_id, "exchange_invite", "交易所邀请码复核通过",
-            "你的交易所邀请码已通过复核，跟单功能免订阅长期有效。",
-        )
-    else:
-        await NotificationService(db).push(
-            user_id, "exchange_invite", "交易所邀请码复核未通过",
-            "你提交的交易所邀请码未通过复核，可前往个人中心重新绑定。",
-        )
+    approved = new_status == "approved"
+    await NotifyFanoutService(db).notify_event(
+        user_id,
+        "EXCHANGE_INVITE",
+        {
+            "result": "通过" if approved else "未通过",
+            "detail": (
+                "你的交易所邀请码已通过复核，跟单功能免订阅长期有效。"
+                if approved
+                else "你提交的交易所邀请码未通过复核，可前往个人中心重新绑定。"
+            ),
+        },
+        dedupe_key=f"exchange_invite:{user_id}:{new_status}",
+    )
     return {"user_id": user_id, "status": new_status}
 
 

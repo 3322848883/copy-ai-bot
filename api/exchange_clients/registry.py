@@ -49,12 +49,16 @@ def init_adapters(force: bool = False) -> None:
     from api.exchange_clients.bitget import BitgetAdapter
     from api.exchange_clients.bybit import BybitAdapter
     from api.exchange_clients.gate import GateAdapter
+    from api.exchange_clients.htx import HtxAdapter
     from api.exchange_clients.mock import MockAdapterMixin
     from api.exchange_clients.okx import OkxAdapter
 
     settings = get_settings()
     enabled = set(settings.enabled_exchange_list())
-    candidates = [GateAdapter(), BinanceAdapter(), OkxAdapter(), BybitAdapter(), BitgetAdapter()]
+    candidates = [
+        GateAdapter(), BinanceAdapter(), OkxAdapter(),
+        BybitAdapter(), BitgetAdapter(), HtxAdapter(),
+    ]
     for adapter in candidates:
         if adapter.exchange not in enabled:
             logger.info("exchange %s not enabled, skip", adapter.exchange)
@@ -85,11 +89,15 @@ def registered_exchanges() -> list[str]:
 
 
 def is_mock(exchange: str) -> bool:
-    """指定交易所是否为 mock 适配器。"""
+    """指定交易所当前是否处于 mock 模式（不会真实下单）。"""
     from api.exchange_clients.mock import MockAdapterMixin
 
     try:
         adapter = get_adapter(exchange)
     except ValueError:
         return False
-    return isinstance(adapter, MockAdapterMixin)
+    if isinstance(adapter, MockAdapterMixin):
+        return True
+    # ★ 2026-11-28：真实适配器在 dev 下仍带 mock 分支（GateAdapter.mock），
+    #   只按类型判断会把「dev 假成交」当成实盘放行，必须看运行态开关。
+    return bool(getattr(adapter, "mock", False))

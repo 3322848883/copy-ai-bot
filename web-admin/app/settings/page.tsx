@@ -7,7 +7,25 @@ import { useToast } from "@/components/Toast";
 
 type Val = number | boolean | string;
 type Rules = Record<string, Val>;
-type Plan = { plan_id: string; name: string; price_usdt: number; duration_days: number; trial: boolean; max_purchase: number | null; enabled: boolean };
+type Plan = {
+  plan_id: string;
+  name: string;
+  price_usdt: number;
+  duration_days: number;
+  trial: boolean;
+  max_purchase: number | null;
+  enabled: boolean;
+  max_bots?: number | null;
+  push_channels?: string[] | null;
+};
+const ALL_PUSH_CHANNELS: { key: string; label: string }[] = [
+  { key: "FEISHU", label: "飞书" },
+  { key: "WECOM", label: "企微" },
+  { key: "TELEGRAM", label: "Telegram" },
+  { key: "EMAIL", label: "邮箱" },
+  { key: "QQBOT", label: "QQ 机器人" },
+  { key: "WECHAT_ILINK", label: "微信" },
+];
 type Template = { key: string; subject: string; html: string };
 
 type RULE_META = { label: string; unit: string; bool?: boolean; str?: boolean; secret?: boolean };
@@ -35,9 +53,10 @@ const RULE_META: Record<string, RULE_META> = {
   mail_from: { label: "发件人地址", unit: "", str: true },
   support_email: { label: "客服邮箱", unit: "", str: true },
   support_telegram: { label: "客服 Telegram", unit: "", str: true },
+  notify_operator_json: { label: "运营告警渠道（JSON）", unit: "", str: true },
 };
 
-const GROUP_ORDER = ["验证码", "邀请奖励", "链上确认", "支付订单", "邮件", "客服联系"];
+const GROUP_ORDER = ["验证码", "邀请奖励", "链上确认", "支付订单", "邮件", "客服联系", "通知推送"];
 
 /** 系统设置：验证码 / 邀请奖励 / 链上确认 + 邮件模板 + 订阅套餐。 */
 export default function AdminSettingsPage() {
@@ -52,7 +71,7 @@ export default function AdminSettingsPage() {
   const [editTplKey, setEditTplKey] = useState<string | null>(null);
   const [editTpl, setEditTpl] = useState<Template>({ key: "", subject: "", html: "" });
   const [editPlan, setEditPlan] = useState<Plan | null | "new">(null);
-  const [planForm, setPlanForm] = useState<Plan>({ plan_id: "", name: "", price_usdt: 0, duration_days: 30, trial: false, max_purchase: null, enabled: true });
+  const [planForm, setPlanForm] = useState<Plan>({ plan_id: "", name: "", price_usdt: 0, duration_days: 30, trial: false, max_purchase: null, enabled: true, max_bots: 1, push_channels: ["EMAIL"] });
 
   const load = useCallback(async () => {
     try {
@@ -135,16 +154,22 @@ export default function AdminSettingsPage() {
 
   function openPlanNew() {
     setEditPlan("new");
-    setPlanForm({ plan_id: "", name: "", price_usdt: 0, duration_days: 30, trial: false, max_purchase: null, enabled: true });
+    setPlanForm({ plan_id: "", name: "", price_usdt: 0, duration_days: 30, trial: false, max_purchase: null, enabled: true, max_bots: 1, push_channels: ["EMAIL"] });
   }
 
   function openPlanEdit(p: Plan) {
     setEditPlan(p);
-    setPlanForm({ ...p });
+    setPlanForm({ ...p, max_bots: p.max_bots ?? null, push_channels: p.push_channels ?? null });
   }
 
-  async function savePlan() {
-    try {
+  /** 推送渠道勾选：全选时存 null 表示「全部渠道」 */
+  function toggleChannel(key: string) {
+    const cur = planForm.push_channels ?? ALL_PUSH_CHANNELS.map((c) => c.key);
+    const next = cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key];
+    setPlanForm({ ...planForm, push_channels: next.length === ALL_PUSH_CHANNELS.length ? null : next });
+  }
+
+  async function savePlan() {    try {
       await apiFetch("/admin/v1/settings/plans", { method: "POST", body: JSON.stringify(planForm) }, tokenStore.adminAccess);
       toast("success", "套餐已保存");
       setEditPlan(null);
@@ -247,10 +272,10 @@ export default function AdminSettingsPage() {
         <div style={{ overflowX: "auto" }}>
           <table className="ftx-table">
             <thead>
-              <tr><th>ID</th><th>名称</th><th className="num">价格</th><th className="num">时长</th><th>类型</th><th>限购</th><th>状态</th><th>操作</th></tr>
+              <tr><th>ID</th><th>名称</th><th className="num">价格</th><th className="num">时长</th><th>类型</th><th className="num">监控数</th><th>可用渠道</th><th>限购</th><th>状态</th><th>操作</th></tr>
             </thead>
             <tbody>
-              {plans.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--muted)" }}>暂无套餐</td></tr>}
+              {plans.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center", color: "var(--muted)" }}>暂无套餐</td></tr>}
               {plans.map((p) => (
                 <tr key={p.plan_id}>
                   <td style={{ fontFamily: "var(--font-geist-mono), monospace" }}>{p.plan_id}</td>
@@ -258,6 +283,14 @@ export default function AdminSettingsPage() {
                   <td className="num">{p.price_usdt.toFixed(2)} USDT</td>
                   <td className="num">{p.duration_days} 天</td>
                   <td>{p.trial ? <span className="badge badge-warn">试用</span> : <span className="badge badge-ok">正式</span>}</td>
+                  <td className="num">{p.max_bots ?? "不限"}</td>
+                  <td style={{ fontSize: 12 }}>
+                    {p.push_channels == null
+                      ? "全部"
+                      : p.push_channels.length === 0
+                        ? "无"
+                        : p.push_channels.map((c) => ALL_PUSH_CHANNELS.find((x) => x.key === c)?.label ?? c).join("/")}
+                  </td>
                   <td className="num">{p.max_purchase ?? "不限"}</td>
                   <td>{p.enabled ? <span className="badge badge-ok">启用</span> : <span className="badge badge-muted">停用</span>}</td>
                   <td>
@@ -368,6 +401,30 @@ export default function AdminSettingsPage() {
               </div>
             </div>
             <div className="field">
+              <label className="field-label">可监控交易员数（空=不限）</label>
+              <input
+                className="input"
+                type="number"
+                min={0}
+                value={planForm.max_bots ?? ""}
+                onChange={(e) => setPlanForm({ ...planForm, max_bots: e.target.value === "" ? null : Number(e.target.value) })}
+              />
+            </div>
+            <div className="field">
+              <label className="field-label">可用推送渠道（全选 = 不限）</label>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontSize: 13, paddingTop: 4 }}>
+                {ALL_PUSH_CHANNELS.map((c) => {
+                  const checked = (planForm.push_channels ?? ALL_PUSH_CHANNELS.map((x) => x.key)).includes(c.key);
+                  return (
+                    <label key={c.key} style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                      <input type="checkbox" checked={checked} onChange={() => toggleChannel(c.key)} />
+                      {c.label}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="field">
               <label className="field-label">启用</label>
               <span className={`toggle${planForm.enabled ? "" : " off"}`} onClick={() => setPlanForm({ ...planForm, enabled: !planForm.enabled })}></span>
             </div>
@@ -388,6 +445,7 @@ function groupOf(key: string): string {
   if (key.startsWith("payment_order")) return "支付订单";
   if (key.startsWith("mail") || key.startsWith("smtp")) return "邮件";
   if (key.startsWith("support")) return "客服联系";
+  if (key.startsWith("notify_")) return "通知推送";
   return "链上确认";
 }
 
@@ -398,6 +456,10 @@ const GROUP_META: Record<string, { name: string; desc: string }> = {
   支付订单: { name: "支付订单", desc: "支付订单待支付倒计时" },
   邮件: { name: "邮件", desc: "邮件总开关 + SMTP 服务器参数（凭密码留空保存保留原值）" },
   客服联系: { name: "客服联系", desc: "前台页脚/忘记密码/支付教程展示的客服渠道，留空则前台不展示" },
+  通知推送: {
+    name: "通知推送",
+    desc: '运营告警外部渠道（JSON）。示例：{"feishu":{"webhook":"","secret":""},"wecom":{"webhook":""},"telegram":{"botToken":"","chatId":""},"email":{"to":["ops@example.com"]}}',
+  },
 };
 
 const codeVar = "{code}";

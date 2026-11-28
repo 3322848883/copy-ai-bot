@@ -101,6 +101,20 @@ class ClosedPosition(Base):
     __table_args__ = (UniqueConstraint("trader_id", "gate_order_id", name="uq_closed_pos_order"),)
 
 
+class StrategyReview(TimestampMixin, Base):
+    """跟单用户对策略的评分与评价（每人每策略一条，可修改）。"""
+
+    __tablename__ = "strategy_reviews"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    strategy_id: Mapped[int] = mapped_column(ForeignKey("strategies.id"), index=True)
+    rating: Mapped[int] = mapped_column(Integer, default=5)  # 1-5 星
+    comment: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+    __table_args__ = (UniqueConstraint("user_id", "strategy_id", name="uq_review_user_strategy"),)
+
+
 class TraderProfile(Base):
     """每日画像快照（★ G05 扩展）。"""
 

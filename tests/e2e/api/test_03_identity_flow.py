@@ -2,6 +2,8 @@
 """stage 03 — 身份：选所 / 好友码 / G27 交易所邀请码。"""
 from __future__ import annotations
 
+import pytest
+
 from conftest import load_state, save_state
 
 
@@ -75,7 +77,9 @@ def test_g27_bind_ok(api, save):
         token=state["userA_token"],
     )
     assert resp.status_code == 200, f"G27 绑定失败: {resp.status_code} {resp.text}"
-    assert resp.json().get("message") == "交易所邀请码绑定成功"
+    # 绑定后进入管理员复核流程（不再即时生效）
+    msg = resp.json().get("message") or ""
+    assert "邀请码" in msg and ("成功" in msg or "提交" in msg), msg
 
 
 def test_g27_bind_wrong_exchange(api):

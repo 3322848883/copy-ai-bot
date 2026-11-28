@@ -61,12 +61,13 @@ class IdentityService:
             select(User).join(Identity, Identity.user_id == User.id).where(Identity.invite_code == code)
         )
         if inviter is None:
+            identity = await self._get_or_create(user_id)
+            # ★ 一次性绑定必须在平台池标记前校验：auto_detect 会把 identity_type
+            #   置为 sub_account，若先标记后校验会把自己刚做的绑定判成重复。
+            self._guard_one_time_bind(identity)
             # 非好友码：检查是否平台池码（★ G06）
             pool_hit = await self.auto_detect_platform_pool(user_id, code)
             if pool_hit:
-                identity = await self._get_or_create(user_id)
-                self._guard_one_time_bind(identity)  # 一次性绑定
-                identity.invite_code = code
                 await self.db.commit()
                 await self.audit.log(
                     actor_id=user_id,
@@ -92,7 +93,9 @@ class IdentityService:
             raise ConflictError("邀请关系成环，已拒绝")
 
         identity.inviter_id = inviter.id
-        identity.invite_code = code
+        # ★ 不覆盖 identity.invite_code：该字段是用户自己的专属邀请码（ReferralService
+        #   生成并对外分享）。绑定关系以 inviter_id / invites 表为准，否则一个用户
+        #   查看过自己的邀请码后就再也无法绑定好友码（被误判为「已绑定」）。
         await self.db.commit()
         await self.db.refresh(identity)
 
@@ -202,8 +205,12 @@ class IdentityService:
 
     # ── 工具 ──
     def _guard_one_time_bind(self, identity: Identity) -> None:
-        """一次性绑定：已绑定好友码/平台池码则拒绝覆盖（T1.4）。"""
-        if identity.invite_code is not None or identity.inviter_id is not None:
+        """一次性绑定：已绑定好友（inviter_id）或已是平台池下级则拒绝覆盖（T1.4）。
+
+        ★ 不能再用 invite_code 判断：该字段存的是用户自己的专属邀请码，
+          注册/查看邀请码后即非空，会导致任何绑定都被误判为重复。
+        """
+        if identity.inviter_id is not None or identity.identity_type == "sub_account":
             raise ConflictError("已绑定邀请码，不可重复绑定")
 
     async def _is_ancestor_of(self, ancestor_id: int, descendant_id: int) -> bool:

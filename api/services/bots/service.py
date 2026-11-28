@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.errors import ConflictError, NotFoundError, PermissionDenied, ValidationError
@@ -29,14 +29,17 @@ class BotService:
         user_id: int,
         strategy_id: int,
         exchange: str,
-        api_key_id: int,
+        api_key_id: int | None = None,
         amount_mode: str = "percent",
         fixed_amount_usdt: float | None = None,
         percent: float | None = 20.0,
         leverage: int = 10,
+        leverage_mode: str = "fixed",  # ★ fixed / follow / max
+        sync_on_join: str = "new_only",  # ★ new_only / sync_existing
         margin_mode: str = "isolated",  # ★ G07
         max_total_position_usdt: float = 10_000.0,
         paper: bool = False,  # ★ M6 T6.2 沙箱模拟盘
+        paper_start_balance: float | None = None,
     ) -> CopyBot:
         # ★ M5 T5.10：订阅拦截（未订阅/已过期禁止建跟单）
         #   豁免：平台池主号下级（sub_account）或交易所邀请码复核通过（合作归属免订阅）
@@ -90,12 +93,20 @@ class BotService:
                 raise ValidationError(
                     "该信号源当前为展示型（可查看历史业绩与画像），实时跟单能力接入后即可开启，敬请期待"
                 )
-        # API Key 归属校验
-        api_row = await self.db.get(ApiKey, api_key_id)
-        if api_row is None or api_row.user_id != user_id:
-            raise ValidationError("API Key 不存在或不属于当前用户")
-        if api_row.exchange != exchange:
-            raise ValidationError(f"API Key 属于 {api_row.exchange}，与所选交易所不符")
+        # API Key 归属校验（★ 模拟盘无需 Key；实盘必须绑定且归属正确）
+        if paper:
+            if api_key_id is not None:
+                api_row = await self.db.get(ApiKey, api_key_id)
+                if api_row is None or api_row.user_id != user_id:
+                    raise ValidationError("API Key 不存在或不属于当前用户")
+        else:
+            if api_key_id is None:
+                raise ValidationError("实盘跟单必须绑定 API Key；仅模拟盘可以免 Key")
+            api_row = await self.db.get(ApiKey, api_key_id)
+            if api_row is None or api_row.user_id != user_id:
+                raise ValidationError("API Key 不存在或不属于当前用户")
+            if api_row.exchange != exchange:
+                raise ValidationError(f"API Key 属于 {api_row.exchange}，与所选交易所不符")
 
         # 同一策略不重复建 bot
         existing = await self.db.scalar(
@@ -104,12 +115,25 @@ class BotService:
         if existing:
             raise ConflictError("该策略已创建跟单机器人")
 
+        # ★ 订阅权益：不同套餐可同时监控的交易员数量不同，超限硬拦截并提示升级
+        from api.services.billing.entitlements import assert_bot_quota
+
+        await assert_bot_quota(self.db, user_id)
+
         if amount_mode == "fixed" and (not fixed_amount_usdt or fixed_amount_usdt <= 0):
             raise ValidationError("fixed 模式必须提供正数的 fixed_amount_usdt")
-        if amount_mode == "percent" and (not percent or not 0 < percent <= 100):
-            raise ValidationError("percent 模式必须在 1-100 之间")
+        if amount_mode in ("percent", "position_ratio") and (not percent or not 0 < percent <= 100):
+            raise ValidationError("percent / position_ratio 模式必须提供 1-100 的兜底比例")
+        if amount_mode not in ("fixed", "percent", "position_ratio"):
+            raise ValidationError("amount_mode 必须为 fixed / percent / position_ratio")
+        if leverage_mode not in ("fixed", "follow", "max"):
+            raise ValidationError("leverage_mode 必须为 fixed / follow / max")
+        if sync_on_join not in ("new_only", "sync_existing"):
+            raise ValidationError("sync_on_join 必须为 new_only / sync_existing")
         if margin_mode not in ("isolated", "cross"):
             raise ValidationError("margin_mode 必须为 isolated / cross")
+        if paper_start_balance is not None and paper_start_balance <= 0:
+            raise ValidationError("模拟盘初始资金必须为正数")
 
         bot = CopyBot(
             user_id=user_id,
@@ -118,17 +142,28 @@ class BotService:
             api_key_id=api_key_id,
             amount_mode=amount_mode,
             fixed_amount_usdt=fixed_amount_usdt if amount_mode == "fixed" else None,
-            percent=percent if amount_mode == "percent" else None,
+            percent=percent,
             leverage=leverage,
+            leverage_mode=leverage_mode,
+            sync_on_join=sync_on_join,
             margin_mode=margin_mode,
             max_total_position_usdt=max_total_position_usdt,
             virtual_locked_usdt=0.0,
             status="active",
             paper=paper,
+            paper_start_balance=paper_start_balance or 10_000.0,
         )
         self.db.add(bot)
         await self.db.commit()
         await self.db.refresh(bot)
+        # ★ 加入时「同步当前已开仓位」：把交易所现有仓位归属到该机器人（不反向开仓）
+        if not paper and sync_on_join == "sync_existing" and api_key_id:
+            try:
+                from api.services.positionsync.service import PositionSyncService
+
+                await PositionSyncService(self.db).sync_bot(bot)
+            except Exception:  # noqa: BLE001 同步失败不影响机器人创建，用户可手动点「立即同步」
+                logger.exception("bot %s 加入时同步持仓失败（不影响创建）", bot.id)
         return bot
 
     async def list(self, user_id: int) -> list[dict]:
@@ -146,19 +181,33 @@ class BotService:
                     "strategy_id": bot.strategy_id,
                     "strategy_name": strategy.display_name if strategy else "未知策略",
                     "exchange": bot.exchange,
+                    "api_key_id": bot.api_key_id,
                     "amount_mode": bot.amount_mode,
                     "fixed_amount_usdt": bot.fixed_amount_usdt,
                     "percent": bot.percent,
                     "leverage": bot.leverage,
+                    "leverage_mode": getattr(bot, "leverage_mode", "fixed"),
+                    "sync_on_join": getattr(bot, "sync_on_join", "new_only"),
                     "margin_mode": bot.margin_mode,
                     "max_total_position_usdt": bot.max_total_position_usdt,
                     "virtual_locked_usdt": bot.virtual_locked_usdt,
                     "status": bot.status,
                     "paper": bot.paper,  # ★ M6 T6.2 沙箱模拟盘（list 序列化补漏）
+                    "paper_start_balance": bot.paper_start_balance,
+                    # ★ 模拟盘可用余额（实盘为 None，由交易所页面查询）
+                    "free_balance": await self._paper_free_balance(bot),
                     "pnl": pnl,
                 }
             )
         return out
+
+    async def _paper_free_balance(self, bot: CopyBot) -> float | None:
+        """模拟盘可用余额；实盘机器人返回 None（余额以交易所为准）。"""
+        if not bot.paper:
+            return None
+        from api.services.paperbroker.service import PaperBroker
+
+        return await PaperBroker(self.db).get_free_balance(bot.id)
 
     async def update_status(self, user_id: int, bot_id: int, status: str) -> CopyBot:
         if status not in BOT_STATUSES:
@@ -182,6 +231,7 @@ class BotService:
         max_total_position_usdt: float | None = None,
         amount_mode: str | None = None,
         fixed_amount_usdt: float | None = None,
+        leverage_mode: str | None = None,
     ) -> CopyBot:
         """修改机器人配置（M6 前端补全）：仅允许 active/paused 状态，参数校验与 create 一致。"""
         bot = await self.db.get(CopyBot, bot_id)
@@ -190,8 +240,12 @@ class BotService:
 
         if amount_mode == "fixed" and (fixed_amount_usdt is None or fixed_amount_usdt <= 0):
             raise ValidationError("fixed 模式必须提供正数的 fixed_amount_usdt")
-        if amount_mode == "percent" and (percent is None or not 0 < percent <= 100):
-            raise ValidationError("percent 模式必须在 1-100 之间")
+        if amount_mode in ("percent", "position_ratio") and (percent is None or not 0 < percent <= 100):
+            raise ValidationError("percent / position_ratio 模式必须提供 1-100 的兜底比例")
+        if amount_mode is not None and amount_mode not in ("fixed", "percent", "position_ratio"):
+            raise ValidationError("amount_mode 必须为 fixed / percent / position_ratio")
+        if leverage_mode is not None and leverage_mode not in ("fixed", "follow", "max"):
+            raise ValidationError("leverage_mode 必须为 fixed / follow / max")
         if margin_mode is not None and margin_mode not in ("isolated", "cross"):
             raise ValidationError("margin_mode 必须为 isolated / cross")
         if leverage is not None and not 1 <= leverage <= 125:
@@ -211,6 +265,8 @@ class BotService:
             bot.amount_mode = amount_mode
         if fixed_amount_usdt is not None:
             bot.fixed_amount_usdt = fixed_amount_usdt
+        if leverage_mode is not None:
+            bot.leverage_mode = leverage_mode
 
         await self.db.commit()
         await self.db.refresh(bot)
@@ -223,6 +279,28 @@ class BotService:
         await self.db.delete(bot)
         await self.db.commit()
 
+    async def reset_paper(self, user_id: int, bot_id: int, balance: float | None = None) -> dict:
+        """重置模拟盘：清空持仓快照与锁定，可指定新的初始资金。"""
+        bot = await self.db.get(CopyBot, bot_id)
+        if bot is None or bot.user_id != user_id:
+            raise NotFoundError("机器人不存在")
+        if not bot.paper:
+            raise ValidationError("仅模拟盘机器人可以重置")
+        if balance is not None:
+            if balance <= 0:
+                raise ValidationError("初始资金必须为正数")
+            bot.paper_start_balance = float(balance)
+        await self.db.execute(delete(PositionSnapshot).where(PositionSnapshot.bot_id == bot_id))
+        bot.virtual_locked_usdt = 0.0
+        await self.db.commit()
+        await self.db.refresh(bot)
+        return {
+            "id": bot.id,
+            "paper_start_balance": bot.paper_start_balance,
+            "virtual_locked_usdt": bot.virtual_locked_usdt,
+            "free_balance": bot.paper_start_balance,
+        }
+
     async def get_orders(self, user_id: int, bot_id: int, limit: int = 20) -> list[dict]:
         bot = await self.db.get(CopyBot, bot_id)
         if bot is None or bot.user_id != user_id:
@@ -232,26 +310,78 @@ class BotService:
                 select(CopyOrder).where(CopyOrder.bot_id == bot_id).order_by(CopyOrder.id.desc()).limit(limit)
             )
         ).scalars().all()
-        return [
-            {
-                "id": o.id,
-                "action": o.action,
-                "qty": o.qty,
-                "filled_qty": o.filled_qty,
-                "avg_price": o.avg_price,
-                "exchange_order_id": o.exchange_order_id,
-                "client_order_id": o.client_order_id,
-                "leverage": o.leverage,
-                "required_margin_usdt": o.required_margin_usdt,
-                "status": o.status,
-                "failure_category": o.failure_category,
-                "fail_reason": o.fail_reason,
-                "latency_ms": o.latency_ms,
-                "created_at": o.created_at.isoformat() if o.created_at else None,
-                "executed_at": o.executed_at.isoformat() if o.executed_at else None,
-            }
-            for o in orders
-        ]
+        # ★ 执行透明度：一次查出信号源时间，拼出「信号→任务→委托→成交/失败」时间线
+        signal_ids = [o.signal_id for o in orders if o.signal_id]
+        signals: dict[int, object] = {}
+        if signal_ids:
+            from api.models.signal import SourceSignal
+
+            rows = (
+                await self.db.execute(select(SourceSignal).where(SourceSignal.id.in_(signal_ids)))
+            ).scalars().all()
+            signals = {r.id: r for r in rows}
+        out = []
+        for o in orders:
+            sig = signals.get(o.signal_id)
+            timeline = [
+                {
+                    "stage": "signal",
+                    "label": "收到交易信号",
+                    "at": (getattr(sig, "received_at", None) or o.created_at).isoformat()
+                    if (getattr(sig, "received_at", None) or o.created_at) else None,
+                    "status": "done",
+                    "detail": f"{o.action} {getattr(sig, 'symbol', '')}".strip(),
+                },
+                {
+                    "stage": "task",
+                    "label": "生成跟单任务",
+                    "at": o.created_at.isoformat() if o.created_at else None,
+                    "status": "done",
+                    "detail": f"委托数量 {o.qty}",
+                },
+                {
+                    "stage": "order",
+                    "label": "提交交易所",
+                    "at": (o.executed_at or o.created_at).isoformat() if (o.executed_at or o.created_at) else None,
+                    "status": "done" if o.exchange_order_id else ("failed" if o.status == "failed" else "pending"),
+                    "detail": o.exchange_order_id or "—",
+                },
+                {
+                    "stage": "fill" if o.status == "filled" else "error",
+                    "label": "成交" if o.status == "filled" else "失败原因",
+                    "at": (o.executed_at.isoformat() if o.executed_at else None),
+                    "status": "done" if o.status == "filled" else "failed",
+                    "detail": (
+                        f"成交 {o.filled_qty} @ {o.avg_price}"
+                        if o.status == "filled"
+                        else (o.fail_reason or o.failure_category or "未成交")
+                    ),
+                },
+            ]
+            out.append(
+                {
+                    "id": o.id,
+                    "action": o.action,
+                    "qty": o.qty,
+                    "filled_qty": o.filled_qty,
+                    "avg_price": o.avg_price,
+                    "exchange_order_id": o.exchange_order_id,
+                    "client_order_id": o.client_order_id,
+                    "leverage": o.leverage,
+                    "required_margin_usdt": o.required_margin_usdt,
+                    "status": o.status,
+                    "failure_category": o.failure_category,
+                    "fail_reason": o.fail_reason,
+                    "latency_ms": o.latency_ms,
+                    "created_at": o.created_at.isoformat() if o.created_at else None,
+                    "executed_at": o.executed_at.isoformat() if o.executed_at else None,
+                    "signal_at": getattr(sig, "received_at", None).isoformat()
+                    if getattr(sig, "received_at", None) else None,
+                    "symbol": getattr(sig, "symbol", None),
+                    "timeline": timeline,
+                }
+            )
+        return out
 
     async def get_positions(self, user_id: int, bot_id: int) -> list[dict]:
         bot = await self.db.get(CopyBot, bot_id)

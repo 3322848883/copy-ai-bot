@@ -30,9 +30,12 @@ class FeedEvent:
     trader_id: str
     symbol: str
     action: str  # open / close
-    percent: float = 0.0
+    percent: float | None = 0.0
     side: str = "long"  # ★ 模式2 真实方向（long/short）；模式1 默认为 long
     at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    # ★ 源成交价：币安成交单自带 avgPrice；有值时执行侧直接用于换算下单数量与模拟盘成交，
+    #   避免拿平台行情给另一交易所的符号定价（币安代币化股票在 Gate 无合约 → 开仓失败）。
+    price: float | None = None
 
 
 class IncrementalFeedService:

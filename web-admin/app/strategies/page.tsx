@@ -83,6 +83,7 @@ export default function AdminStrategiesPage() {
   const [editDesc, setEditDesc] = useState("");
 
   const [searchKw, setSearchKw] = useState("");
+  const [searchEx, setSearchEx] = useState<"gate" | "binance">("gate");
   const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
   const [searchMsg, setSearchMsg] = useState("");
   const [searching, setSearching] = useState(false);
@@ -115,7 +116,7 @@ export default function AdminStrategiesPage() {
   }
 
   const importFromSearch = (r: SearchResult) =>
-    importSource("gate", String(r.leader_id), r.nick);
+    importSource(searchEx, String(r.leader_id), r.nick);
 
   const collectorTag = (t: { exchange?: string; collector_ready?: boolean }) =>
     t.collector_ready === false ? <span className="badge badge-warn">待接入采集</span> : null;
@@ -291,7 +292,7 @@ export default function AdminStrategiesPage() {
     setSearchMsg("");
     try {
       const res = await apiFetch<{ ok: boolean; message?: string; items: SearchResult[]; source?: string }>(
-        `/admin/v1/signal-session/search?keyword=${encodeURIComponent(kw)}`,
+        `/admin/v1/signal-session/search?keyword=${encodeURIComponent(kw)}&exchange=${searchEx}`,
         {},
         tokenStore.adminAccess
       );
@@ -300,11 +301,10 @@ export default function AdminStrategiesPage() {
         setSearchResults([]);
       } else {
         setSearchResults(res.items);
-        if (res.source === "detail") {
-          setSearchMsg(res.items.length === 0 ? "未找到该 ID 对应的带单员" : "按 ID 精确查找到 1 个带单员");
-        } else {
-          setSearchMsg(res.items.length === 0 ? "未找到匹配的带单员（昵称搜索；纯数字 ID 会按 ID 精确查）" : `找到 ${res.items.length} 个带单员`);
-        }
+        setSearchMsg(
+          res.message
+            || (res.items.length === 0 ? "未找到匹配的带单员" : `找到 ${res.items.length} 个带单员`)
+        );
       }
     } catch (e) {
       setSearchMsg(e instanceof Error ? e.message : "搜索失败");
@@ -403,17 +403,25 @@ export default function AdminStrategiesPage() {
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <select className="select" style={{ width: 150 }} value={impEx} onChange={(e) => setImpEx(e.target.value.toLowerCase())}>
             {EXCHANGES.filter((e) => e !== "全部").map((e) => (
-              <option key={e} value={e.toLowerCase()}>{e} {e === "GATE" ? "" : "(待接入采集)"}</option>
+              <option key={e} value={e.toLowerCase()}>
+                {e} {e === "GATE" || e === "BINANCE" ? "" : "(待接入采集)"}
+              </option>
             ))}
           </select>
-          <input className="input" style={{ flex: 1, maxWidth: 220 }} placeholder="带单员 ID（如 Gate leader_id）" value={impId} onChange={(e) => setImpId(e.target.value)} />
-          <input className="input" style={{ flex: 1, maxWidth: 260 }} placeholder="昵称（可选）" value={impName} onChange={(e) => setImpName(e.target.value)} />
+          <input
+            className="input"
+            style={{ flex: 1, maxWidth: 260 }}
+            placeholder={impEx === "binance" ? "币安 portfolioId（纯数字，如 5075281354358777856）" : "带单员 ID（如 Gate leader_id）"}
+            value={impId}
+            onChange={(e) => setImpId(e.target.value)}
+          />
+          <input className="input" style={{ flex: 1, maxWidth: 260 }} placeholder="昵称（可选，币安留空则由后台自动抓取）" value={impName} onChange={(e) => setImpName(e.target.value)} />
           <button className="btn btn-primary" onClick={() => importSource(impEx, impId.trim(), impName.trim())} disabled={importing || !impId.trim()}>
             {importing ? "导入中…" : "加入待选池"}
           </button>
         </div>
         <div style={{ color: "var(--muted)", fontSize: 12, marginTop: 8 }}>
-          提示：仅 GATE 已接入信号源采集（搜索结果「设为数据源」也可直接导入）；其余交易所为人工录入待选池，上架后进入该所策略，采集待接入。
+          提示：GATE 与 BINANCE 均已接入信号源采集。币安导入时会先用官方接口校验 portfolioId，通过后自动触发后台回填（昵称、收益曲线、平仓历史，约 1 分钟可用）；其余交易所仅人工录入待选池。
         </div>
       </div>
 
@@ -501,16 +509,20 @@ export default function AdminStrategiesPage() {
       <div className="panel">
         <div className="panel-hdr">
           <div className="panel-title"><span className="sec-dot"></span>搜索带单员</div>
-          <span className="panel-sub">signal-session/search · 按昵称/ID 查画像，仅用于人工确认</span>
+          <span className="panel-sub">signal-session/search · Gate 按昵称/ID 查；币安按昵称（榜单）或 portfolioId 查</span>
         </div>
         <div style={{ display: "flex", gap: 10, marginBottom: 12 }}>
+          <select className="select" style={{ width: 130 }} value={searchEx} onChange={(e) => { setSearchEx(e.target.value as "gate" | "binance"); setSearchResults(null); setSearchMsg(""); }}>
+            <option value="gate">GATE</option>
+            <option value="binance">BINANCE</option>
+          </select>
           <input
             className="input"
             style={{ flex: 1, maxWidth: 360 }}
             value={searchKw}
             onChange={(e) => setSearchKw(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && onSearch()}
-            placeholder="输入带单员昵称，如：风懃"
+            placeholder={searchEx === "binance" ? "昵称（榜单前 300 名）或 portfolioId，如 4908633203782592768" : "输入带单员昵称或 ID，如：风懃"}
           />
           <button className="btn btn-primary" onClick={onSearch} disabled={searching || !searchKw.trim()}>
             {searching ? "搜索中…" : "搜索"}

@@ -6,6 +6,18 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import FollowModal from "@/components/FollowModal";
 
+type LiveMetrics = {
+  unrealized_pnl_usdt: number;
+  notional_usdt: number;
+  margin_usdt: number | null;
+  roi_pct: number | null;
+  roi_basis: "margin" | "notional" | null;
+  positions_count: number;
+  source: "gate" | "binance" | null;
+  as_of: number | null;
+  stale: boolean;
+};
+
 type Detail = {
   id: number;
   exchange?: string;
@@ -28,6 +40,7 @@ type Detail = {
   positions_source?: "live" | "baseline" | "replay";
   recent_orders: Order[];
   closed_trades?: ClosedTrade[];
+  live_metrics?: LiveMetrics | null;
   source?: string;
   hide_position?: boolean | null;
   follow_enabled?: boolean;
@@ -104,6 +117,74 @@ function fmtTime(iso?: string | null) {
   if (Number.isNaN(d.getTime())) return "—";
   const p = (x: number) => String(x).padStart(2, "0");
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** 同步时间：精确到秒（交易终端口径）。 */
+function fmtSync(iso?: string | null) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  const p = (x: number) => String(x).padStart(2, "0");
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+/** 年化夏普比率：日收益 = 累计净值逐日差分，√365 年化；样本不足或零波动返回 null。 */
+function calcSharpe(pts: EquityPoint[]): number | null {
+  if (pts.length < 3) return null;
+  const rs: number[] = [];
+  for (let i = 1; i < pts.length; i++) rs.push(pts[i].value - pts[i - 1].value);
+  const mean = rs.reduce((a, b) => a + b, 0) / rs.length;
+  const std = Math.sqrt(rs.reduce((a, b) => a + (b - mean) ** 2, 0) / rs.length);
+  if (std <= 1e-12) return null;
+  return (mean / std) * Math.sqrt(365);
+}
+
+const DONUT_COLORS = ["#00d4aa", "#4f8bff", "#f59e0b", "#a78bfa", "#f472b6", "#22d3ee", "#84cc16"];
+
+/** 持仓分布环图：一眼看出仓位集中度（对齐参考设计）。 */
+function PositionDonut({ positions }: { positions: Array<{ symbol: string; notional_usdt?: number | null }> }) {
+  const rows = positions
+    .filter((p) => (p.notional_usdt ?? 0) > 0)
+    .sort((a, b) => (b.notional_usdt ?? 0) - (a.notional_usdt ?? 0));
+  if (rows.length === 0) return null;
+  const total = rows.reduce((s, p) => s + (p.notional_usdt ?? 0), 0);
+  const R = 40;
+  const C = 2 * Math.PI * R;
+  let offset = 0;
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap", padding: "4px 0 14px" }}>
+      <svg width={104} height={104} viewBox="0 0 104 104" style={{ flexShrink: 0 }}>
+        <circle cx={52} cy={52} r={R} fill="none" stroke="var(--bg)" strokeWidth={14} />
+        {rows.map((p, i) => {
+          const frac = (p.notional_usdt ?? 0) / total;
+          const el = (
+            <circle
+              key={p.symbol}
+              cx={52} cy={52} r={R} fill="none"
+              stroke={DONUT_COLORS[i % DONUT_COLORS.length]}
+              strokeWidth={14}
+              strokeDasharray={`${frac * C} ${C}`}
+              strokeDashoffset={-offset * C}
+              transform="rotate(-90 52 52)"
+            />
+          );
+          offset += frac;
+          return el;
+        })}
+      </svg>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        {rows.map((p, i) => (
+          <div key={p.symbol} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
+            <span style={{ width: 8, height: 8, borderRadius: 2, background: DONUT_COLORS[i % DONUT_COLORS.length], display: "inline-block" }} />
+            <span style={{ fontWeight: 600, fontFamily: "var(--font-geist-mono)" }}>{p.symbol}</span>
+            <span style={{ color: "var(--muted)", fontFamily: "var(--font-geist-mono)" }}>
+              {(((p.notional_usdt ?? 0) / total) * 100).toFixed(0)}% · {fmtNum(p.notional_usdt ?? 0)} U
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 type EquityPoint = { date: string; value: number };
@@ -208,25 +289,76 @@ export default function StrategyDetailPage() {
   // 交易记录分页
   const [orderPage, setOrderPage] = useState(1);
   const ORDER_PAGE_SIZE = 10;
+  // ★ 首屏账户快照 + 内容分栏（对齐专业交易终端：持仓/历史仓位/近期操作）
+  const [tab, setTab] = useState<"positions" | "closed" | "orders">("positions");
   // ★ 一键跟单（弹窗逻辑抽到共享 FollowModal，与策略广场完全一致）
   const [followOpen, setFollowOpen] = useState(false);
 
   useEffect(() => {
-    apiFetch<Detail>(`/v1/strategies/${params.id}`)
-      .then(setDetail)
-      .catch((e) => setErr(e instanceof Error ? e.message : "加载失败"));
+    let alive = true;
+    const loadDetail = (silent = false) => {
+      apiFetch<Detail>(`/v1/strategies/${params.id}`)
+        .then((d) => {
+          if (alive) setDetail(d);
+        })
+        .catch((e) => {
+          if (alive && !silent) setErr(e instanceof Error ? e.message : "加载失败");
+        });
+    };
+    loadDetail();
     apiFetch<EquityData>(`/v1/strategies/${params.id}/equity`)
-      .then(setEquity)
-      .catch(() => setEquity(null));
+      .then((d) => {
+        if (alive) setEquity(d);
+      })
+      .catch(() => {
+        if (alive) setEquity(null);
+      });
+    // ★ 详情页静默轮询：实时持仓/盈亏/历史仓位每 10s 自动刷新（页面不可见时暂停）
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") loadDetail(true);
+    }, 10_000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
   }, [params.id]);
 
   // ★ 已平仓记录优先（close_position 接口：真实方向/已实现盈亏/开平仓均价），
   //   无数据回退信号重放（无价格无盈亏的旧数据源）
   const closedTrades = detail?.closed_trades ?? [];
-  const orders = closedTrades.length > 0 ? closedTrades : detail?.recent_orders ?? [];
-  const useClosedView = closedTrades.length > 0;
-  const totalOrderPages = Math.max(1, Math.ceil(orders.length / ORDER_PAGE_SIZE));
-  const pageOrders = orders.slice((orderPage - 1) * ORDER_PAGE_SIZE, orderPage * ORDER_PAGE_SIZE);
+  const signalOrders = detail?.recent_orders ?? [];
+  // 当前 Tab 对应的列表（持仓 Tab 不使用）
+  const activeList = tab === "closed" ? closedTrades : signalOrders;
+  const totalOrderPages = Math.max(1, Math.ceil(activeList.length / ORDER_PAGE_SIZE));
+  const pageOrders = activeList.slice((orderPage - 1) * ORDER_PAGE_SIZE, orderPage * ORDER_PAGE_SIZE);
+
+  // ★ 账户快照聚合（仅实时持仓口径有名义/保证金，其余显示「—」，不臆造）
+  const posNotional = (detail?.positions ?? []).reduce((s, p) => s + (p.notional_usdt ?? 0), 0);
+  const posMargin = (detail?.positions ?? []).reduce(
+    (s, p) => s + (p.margin_usdt ?? (p.notional_usdt && p.leverage ? p.notional_usdt / p.leverage : 0)),
+    0,
+  );
+  const posPnl = (detail?.positions ?? []).reduce((s, p) => s + (p.unrealized_pnl ?? 0), 0);
+  const hasPosMetrics = (detail?.positions.length ?? 0) > 0 && posNotional > 0;
+  const actualLeverage = posMargin > 0 ? posNotional / posMargin : null;
+  const lastSync = [...signalOrders, ...closedTrades]
+    .map((x) => x.executed_at)
+    .filter((x): x is string => Boolean(x))
+    .sort()
+    .pop();
+
+  // ★ 7/30 天已实现盈亏（从已平仓记录按时间聚合，绝对额口径）
+  const nowMs = Date.now();
+  const pnlWithin = (days: number) =>
+    closedTrades.reduce((s, t) => {
+      const ts = t.executed_at ? new Date(t.executed_at).getTime() : NaN;
+      return Number.isFinite(ts) && nowMs - ts <= days * 86_400_000 ? s + (t.pnl ?? 0) : s;
+    }, 0);
+  const pnl7 = pnlWithin(7);
+  const pnl30 = pnlWithin(30);
+  const hasClosedPnl = closedTrades.some((t) => t.pnl != null);
+  // ★ 年化夏普（从全期日净值序列计算）
+  const sharpe = calcSharpe(equity?.ranges.all ?? []);
 
   if (err) {
     return (
@@ -257,6 +389,40 @@ export default function StrategyDetailPage() {
       : `${STYLE_LABEL[detail.style] ?? detail.style}策略，全市场信号实时跟随、自动执行。` +
         `已运行 ${detail.trading_days} 天，累计胜率 ${detail.win_rate_all.toFixed(1)}%，` +
         `历史最大回撤 ${detail.max_drawdown.toFixed(1)}%，开平仓秒级同步。`;
+  const tabDefs = [
+    { key: "positions" as const, label: "当前持仓", count: detail.positions.length },
+    { key: "closed" as const, label: "历史仓位", count: closedTrades.length },
+    { key: "orders" as const, label: "近期操作", count: signalOrders.length },
+  ];
+  // 账户快照卡片（实时口径缺失时显示「—」，不臆造数据）
+  const lm = detail?.live_metrics ?? null;
+  const liveRoi = lm?.roi_pct ?? null;
+  const accountCards = [
+    { label: "持仓总价值", value: hasPosMetrics ? `${fmtNum(posNotional)} U` : "—", color: undefined },
+    { label: "保证金余额", value: hasPosMetrics && posMargin > 0 ? `${fmtNum(posMargin)} U` : "—", color: undefined },
+    { label: "实际杠杆", value: actualLeverage != null ? `${actualLeverage.toFixed(2)}×` : "—", color: undefined },
+    {
+      label: "当前浮盈亏",
+      value: hasPosMetrics ? `${posPnl >= 0 ? "+" : ""}${fmtNum(posPnl)} U` : "—",
+      color: hasPosMetrics ? (posPnl >= 0 ? "var(--success)" : "var(--danger)") : "var(--muted)",
+    },
+    {
+      // ★ 实时收益率：Gate 按保证金口径（含杠杆），币安无保证金按名义价值价格变动率
+      label: lm?.roi_basis === "margin" ? "实时收益率（保证金）" : "实时收益率（价格）",
+      value: liveRoi != null ? `${liveRoi >= 0 ? "+" : ""}${liveRoi.toFixed(2)}%` : "—",
+      color: liveRoi != null ? (liveRoi >= 0 ? "var(--success)" : "var(--danger)") : "var(--muted)",
+    },
+    {
+      label: "7天已实现盈亏",
+      value: hasClosedPnl ? `${pnl7 >= 0 ? "+" : ""}${fmtNum(pnl7)} U` : "—",
+      color: hasClosedPnl ? (pnl7 >= 0 ? "var(--success)" : "var(--danger)") : "var(--muted)",
+    },
+    {
+      label: "30天已实现盈亏",
+      value: hasClosedPnl ? `${pnl30 >= 0 ? "+" : ""}${fmtNum(pnl30)} U` : "—",
+      color: hasClosedPnl ? (pnl30 >= 0 ? "var(--success)" : "var(--danger)") : "var(--muted)",
+    },
+  ];
 
   return (
     <main style={{ minHeight: "100vh", position: "relative" }}>
@@ -317,6 +483,7 @@ export default function StrategyDetailPage() {
                 { label: "累计胜率", value: `${detail.win_rate_all.toFixed(1)}%`, color: undefined, big: false },
                 { label: "跟单人数", value: fmt(detail.followers), color: undefined, big: false },
                 { label: "最大回撤", value: `-${detail.max_drawdown.toFixed(1)}%`, color: "var(--warning)", big: false },
+                { label: "夏普比率", value: sharpe != null ? sharpe.toFixed(2) : "—", color: undefined, big: false },
               ].map((m) => (
                 <div key={m.label}>
                   <div style={{ fontSize: 10, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.08em" }}>{m.label}</div>
@@ -355,6 +522,56 @@ export default function StrategyDetailPage() {
           </div>
         </div>
 
+        {/* ★ 账户实时快照（4 卡）：先回答“他现在拿多大仓、浮盈多少” */}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 8 }}>
+          {accountCards.map((c) => (
+            <div key={c.label} style={{ background: "var(--surface)", border: "1px solid var(--rule)", borderRadius: 10, padding: "16px 18px" }}>
+              <div style={{ fontSize: 10, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.08em" }}>{c.label}</div>
+              <div style={{ fontFamily: "var(--font-geist-mono)", fontSize: 22, fontWeight: 700, color: c.color ?? "var(--fg)", marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
+                {c.value}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div style={{ fontSize: 11, color: "var(--tertiary)", marginBottom: 16 }}>
+          浮盈亏按最新标记价估算，未计手续费与资金费；实际杠杆 = 持仓总价值 ÷ 保证金余额；
+          实时收益率：Gate 按保证金口径（含杠杆），币安公开数据无保证金时按名义价值的持仓价格变动率。
+          {lm?.stale && <span style={{ color: "var(--warning, #f59e0b)" }}> 实时数据已延迟。</span>}
+        </div>
+
+        {/* ★ 分栏 Tab + 数据状态/最后同步 */}
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+          {tabDefs.map((t) => (
+            <button
+              key={t.key}
+              onClick={() => { setTab(t.key); setOrderPage(1); }}
+              style={{
+                padding: "7px 16px", borderRadius: 999, fontSize: 13, cursor: "pointer",
+                border: tab === t.key ? "1px solid var(--accent)" : "1px solid var(--rule)",
+                background: tab === t.key ? "var(--accent-soft)" : "transparent",
+                color: tab === t.key ? "var(--accent)" : "var(--muted)",
+                fontWeight: tab === t.key ? 600 : 400, fontFamily: "inherit",
+                display: "inline-flex", alignItems: "center", gap: 8,
+              }}
+            >
+              {t.label}
+              <span style={{
+                fontSize: 10, fontFamily: "var(--font-geist-mono)", padding: "1px 7px", borderRadius: 999,
+                background: tab === t.key ? "rgba(0,212,170,.16)" : "var(--bg)",
+                color: tab === t.key ? "var(--accent)" : "var(--tertiary)",
+              }}>{t.count}</span>
+            </button>
+          ))}
+          <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--muted)" }}>
+            {detail.profile_state?.is_stale || detail.profile_state?.placeholder ? (
+              <span className="badge badge-warn" style={{ fontSize: 10 }}>● 数据延迟</span>
+            ) : (
+              <span className="badge badge-ok" style={{ fontSize: 10 }}>● 数据正常</span>
+            )}
+            <span>最后同步 {lastSync ? fmtSync(lastSync) : detail.positions_source === "live" ? "实时" : "—"}</span>
+          </span>
+        </div>
+
         {/* 收益曲线 */}
         <div className="panel" style={{ marginBottom: 16 }}>
           <div className="panel-hdr">
@@ -368,7 +585,8 @@ export default function StrategyDetailPage() {
           )}
         </div>
 
-        {/* 实时持仓（pos-card 卡片化） */}
+        {/* 当前持仓（Tab：positions） */}
+        {tab === "positions" && (
         <div className="panel" style={{ marginBottom: 16 }}>
           <div className="panel-hdr">
             <div className="panel-title">
@@ -383,6 +601,7 @@ export default function StrategyDetailPage() {
                   : "信号推算持仓"}
             </span>
           </div>
+          {detail.positions_source !== "live" ? null : <PositionDonut positions={detail.positions} />}
           {detail.positions.length === 0 ? (
             <div style={{ color: "var(--muted)", fontSize: 13, padding: "16px 0" }}>数据同步中，请稍后查看</div>
           ) : (
@@ -430,18 +649,20 @@ export default function StrategyDetailPage() {
             </div>
           )}
         </div>
+        )}
 
-        {/* 最近交易记录：已平仓记录优先（真实方向/盈亏/开平仓价），回退信号重放 7 列 */}
+        {/* 历史仓位 / 近期操作（Tab） */}
+        {tab !== "positions" && (
         <div className="panel">
           <div className="panel-hdr">
             <div className="panel-title">
-              <span className="sec-dot" />最近交易记录
-              <span className="badge badge-muted" style={{ fontSize: 10 }}>{orders.length}</span>
+              <span className="sec-dot" />{tab === "closed" ? "历史仓位" : "近期操作"}
+              <span className="badge badge-muted" style={{ fontSize: 10 }}>{activeList.length}</span>
             </div>
-            <span className="panel-sub">{useClosedView ? "已平仓记录 · 含真实方向与已实现盈亏" : "动作含开仓/加仓/减仓/平仓"}</span>
+            <span className="panel-sub">{tab === "closed" ? "已平仓记录 · 含真实方向与已实现盈亏" : "动作含开仓/加仓/减仓/平仓"}</span>
           </div>
           <div style={{ overflowX: "auto" }}>
-            {useClosedView ? (
+            {tab === "closed" ? (
               <table className="ftx-table" style={{ minWidth: 860 }}>
                 <thead>
                   <tr>
@@ -451,7 +672,11 @@ export default function StrategyDetailPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {pageOrders.map((o) => {
+                  {pageOrders.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} style={{ textAlign: "center", color: "var(--muted)", padding: "28px 0" }}>暂无已平仓记录</td>
+                    </tr>
+                  ) : pageOrders.map((o) => {
                     const t = o as ClosedTrade;
                     return (
                       <tr key={t.id}>
@@ -513,7 +738,7 @@ export default function StrategyDetailPage() {
               </table>
             )}
           </div>
-          {orders.length > ORDER_PAGE_SIZE && (
+          {activeList.length > ORDER_PAGE_SIZE && (
             <div className="pagination" style={{ justifyContent: "center", marginTop: 16 }}>
               <button className="page-btn" disabled={orderPage <= 1} onClick={() => setOrderPage(orderPage - 1)}>‹</button>
               {Array.from({ length: totalOrderPages }, (_, i) => i + 1).map((n) => (
@@ -523,11 +748,12 @@ export default function StrategyDetailPage() {
             </div>
           )}
         </div>
+        )}
       </div>
 
       {/* ★ 跟单弹窗（与策略广场共用 FollowModal，设置完全一致） */}
       <FollowModal
-        strategy={followOpen && detail ? { id: detail.id, display_name: detail.display_name, style: detail.style, max_drawdown: detail.max_drawdown } : null}
+        strategy={followOpen && detail ? { id: detail.id, display_name: detail.display_name, style: detail.style, max_drawdown: detail.max_drawdown, exchange: detail.exchange } : null}
         onClose={() => setFollowOpen(false)}
       />
     </main>

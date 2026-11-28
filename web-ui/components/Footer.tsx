@@ -28,6 +28,7 @@ const COLS: { title: string; links: { href: string; label: string }[] }[] = [
       { href: "/terms", label: "服务条款" },
       { href: "/privacy", label: "隐私政策" },
       { href: "/subscriptions", label: "支付指南" },
+      { href: "/help", label: "帮助中心 / 工单" },
     ],
   },
 ];

@@ -14,9 +14,38 @@ services:
       # 本地测试沿用 dev 密钥，避免与生产混淆
       JWT_SECRET: dev-secret-please-change-in-prod
       VAULT_KEY_HEX: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      # Gate 带单广场（www.gate.com）被墙，浏览器采集走主机代理中继 scripts/proxy_relay.py
+      BROWSER_PROXY_URL: http://host.docker.internal:17897
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8000:8000"
+
+  worker:
+    environment:
+      BROWSER_PROXY_URL: http://host.docker.internal:17897
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  poller:
+    environment:
+      BROWSER_PROXY_URL: http://host.docker.internal:17897
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # 币安采集走主机代理中继（容器内直连 binance.com 不可用）
+  binance-poller:
+    environment:
+      DEBUG: "false"
+      BROWSER_PROXY_URL: http://host.docker.internal:17897
+      BINANCE_PROXY_URL: http://host.docker.internal:17897
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
   web:
     ports:
       - "3000:3000"
+
+  web-admin:
+    ports:
+      - "3001:3001"

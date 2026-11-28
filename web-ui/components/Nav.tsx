@@ -67,6 +67,8 @@ export default function Nav() {
     { href: "/subscriptions", label: "订阅套餐", badge: !subActive && loggedIn ? "未开通" : undefined },
     { href: "/rewards", label: "奖励余额" },
     { href: "/invite", label: "邀请中心" },
+    { href: "/settings/notifications", label: "通知设置" },
+    { href: "/help", label: "帮助中心" },
   ];
 
   async function markRead(id: number) {

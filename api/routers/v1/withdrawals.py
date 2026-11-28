@@ -77,4 +77,5 @@ async def get_withdrawal(withdrawal_id: int, db: DbDep = None, user_id: int = De
         "status": wd.status,
         "tx_hash": wd.tx_hash,
         "reject_reason": wd.reject_reason,
+        "created_at": wd.created_at.isoformat() if wd.created_at else None,
     }

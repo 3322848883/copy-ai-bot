@@ -38,16 +38,16 @@ class Mailer:
         html = _wrap(tpl, email=email, name=display_name, expires=expires_at)
         await self._dispatch(email, subject, html)
 
-    async def _dispatch(self, email: str, subject: str, html: str) -> None:
+    async def _dispatch(self, email: str, subject: str, html: str, text: str | None = None) -> None:
         """发送邮件：后台「系统设置」mail_enabled=False 时仅 dev 控制台兜底；开启则走 SMTP。"""
         settings = get_settings()
         if not settings_svc.get_rule("mail_enabled"):
             if settings.app_env == "dev":
                 print(f"[MAIL-DISABLED] TO={email} SUBJECT={subject}\n{html[:200]}...")
             return
-        await self._send_smtp(email, subject, html)
+        await self._send_smtp(email, subject, html, text)
 
-    async def _send_smtp(self, to: str, subject: str, html: str) -> None:
+    async def _send_smtp(self, to: str, subject: str, html: str, text: str | None = None) -> None:
         # SMTP 参数后台可配（「系统设置→邮件」），未覆盖时沿 .env 默认值
         host = settings_svc.get_rule("smtp_host") or ""
         port = int(settings_svc.get_rule("smtp_port") or 0)
@@ -59,9 +59,25 @@ class Mailer:
         msg["Subject"] = subject
         msg["From"] = mail_from
         msg["To"] = to
+        # ★ 纯文本 + HTML 双版本（收件端不支持 HTML 时降级展示）
+        if text:
+            msg.attach(MIMEText(text, "plain", "utf-8"))
         msg.attach(MIMEText(html, "html", "utf-8"))
 
-        with smtplib.SMTP(host, port, timeout=10) as server:
+        if port == 465:
+            # 465 为隐式 TLS（SMTPS）
+            with smtplib.SMTP_SSL(host, port, timeout=15) as server:
+                if user:
+                    server.login(user, password)
+                server.sendmail(mail_from, [to], msg.as_string())
+            return
+
+        with smtplib.SMTP(host, port, timeout=15) as server:
+            # 587/25 优先升级 STARTTLS；本地 MailHog 等不支持时保持明文继续
+            try:
+                server.starttls()
+            except smtplib.SMTPNotSupportedError:
+                pass
             if user:
                 server.login(user, password)
             server.sendmail(mail_from, [to], msg.as_string())

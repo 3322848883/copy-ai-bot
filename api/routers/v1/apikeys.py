@@ -16,6 +16,10 @@ class BindApiKeyIn(BaseModel):
     exchange: str
     api_key: str = Field(min_length=8)
     api_secret: str = Field(min_length=8)
+    # OKX / Bitget 创建 API 时设置的口令；其余交易所可留空
+    passphrase: str | None = Field(default=None, max_length=128)
+    # 多账户备注（同一交易所多个 API Key 时区分，如「主账户」「子账户2」）
+    label: str | None = Field(default=None, max_length=64)
 
 
 @router.post("", status_code=201)
@@ -27,6 +31,8 @@ async def bind_apikey(body: BindApiKeyIn, request: Request, db: DbDep, user_id: 
             exchange=body.exchange,
             api_key=body.api_key,
             api_secret=body.api_secret,
+            passphrase=body.passphrase or "",
+            label=body.label or "",
             ip=request.client.host if request.client else None,
         )
     except ApiKeyError:
@@ -49,6 +55,7 @@ async def list_apikeys(db: DbDep, user_id: int = Depends(get_current_user)) -> d
             {
                 "id": k.id,
                 "exchange": k.exchange,
+                "label": k.label,
                 "bound_at": k.created_at.isoformat() if k.created_at else None,
                 "last_checked_at": k.last_checked_at.isoformat() if k.last_checked_at else None,
             }
@@ -57,8 +64,8 @@ async def list_apikeys(db: DbDep, user_id: int = Depends(get_current_user)) -> d
     }
 
 
-@router.delete("/{exchange}")
-async def unbind_apikey(exchange: str, request: Request, db: DbDep, user_id: int = Depends(get_current_user)) -> dict:
+@router.delete("/{key_id}")
+async def unbind_apikey(key_id: int, request: Request, db: DbDep, user_id: int = Depends(get_current_user)) -> dict:
     svc = ApiKeyService(db, ApiKeyVaultService(), AuditService(db))
-    await svc.unbind(user_id, exchange, ip=request.client.host if request.client else None)
-    return {"message": f"已解绑 {exchange} API"}
+    await svc.unbind(user_id, key_id, ip=request.client.host if request.client else None)
+    return {"message": "已解绑 API"}

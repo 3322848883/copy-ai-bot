@@ -47,56 +47,45 @@ def test_userB_create_trial_order(api, save):
     save(state)
 
 
-def test_submit_tx_failed_negative(api):
-    """prod 链客户端未接真实 RPC → submit_tx 校验失败 → 订单落 failed（预期负路径）。"""
+@pytest.mark.asyncio
+async def test_prep_platform_address(save):
+    """支付校验依赖平台 active 收款地址；e2e 环境预插，避免"未配置收款地址"提前拦截。"""
+    from helpers import db as db_helpers
+
+    await db_helpers.prep_platform_address("trc20", "TQmqKjv7wv9kYp5qU2N5Jh8Z3sL7hX5wJw")
+
+
+def test_submit_tx_dev_mock_confirmed(api):
+    """dev 环境链客户端为 Mock：提交 TxHash 即按已确认处理（订单 A 直接生效）。"""
     state = load_state()
     resp = api.request(
         "POST", f"/v1/payments/{state['orderA_id']}/tx",
-        json={"tx_hash": "0x" + "ab" * 32},
+        json={"tx_hash": "mock_confirm_" + "ab" * 12},
         token=state["userA_token"],
     )
-    # prod 链 NotImplementedError → _verify_tx_status False → PaymentError 4xx(422)
-    assert resp.status_code in (400, 422), f"prod 链负路径应 4xx: {resp.status_code} {resp.text}"
-    assert "交易状态异常" in resp.text
-
-
-def test_userB_submit_tx_negative(api):
-    """userB 订单同样走 failed 负路径，以便后续置 manual。"""
-    state = load_state()
-    resp = api.request(
-        "POST", f"/v1/payments/{state['orderB_id']}/tx",
-        json={"tx_hash": "0x" + "cd" * 32},
-        token=state["userB_token"],
-    )
-    assert resp.status_code in (400, 422), f"prod 链负路径应 4xx: {resp.status_code} {resp.text}"
-    assert "交易状态异常" in resp.text
+    assert resp.status_code == 200, f"dev mock 确认失败: {resp.status_code} {resp.text}"
+    data = resp.json()
+    assert data["status"] == "confirmed"
+    assert data["confirmations"] >= data["required"]
 
 
 @pytest.mark.asyncio
-async def test_db_set_order_manual(save):
+async def test_db_set_orderB_manual(save):
+    """订单 B 不经链上确认，直接置 manual 走管理员人工处理链路。"""
     state = load_state()
-    res = await db_helpers.set_order_manual(state["orderA_id"])
+    res = await db_helpers.set_order_manual(state["orderB_id"])
     assert "UPDATE 1" in res, f"置 manual 失败: {res}"
-    res_b = await db_helpers.set_order_manual(state["orderB_id"])
-    assert "UPDATE 1" in res_b
 
 
-def test_admin_manual_confirm_orderA(api, admin_token, save):
+def test_admin_manual_rejects_confirmed_order(api, admin_token):
+    """已确认订单不可人工再处理（状态机校验）。"""
     state = load_state()
     resp = api.request(
         "POST", f"/admin/v1/payments/{state['orderA_id']}/manual",
         json={"status": "confirmed"},
         token=admin_token,
     )
-    assert resp.status_code == 200, f"manual 确认失败: {resp.status_code} {resp.text}"
-    assert resp.json()["status"] == "confirmed"
-    # 再确认 → 状态机拒绝（422）
-    resp2 = api.request(
-        "POST", f"/admin/v1/payments/{state['orderA_id']}/manual",
-        json={"status": "confirmed"},
-        token=admin_token,
-    )
-    assert resp2.status_code in (400, 409, 422), f"重复确认应拒绝: {resp2.status_code}"
+    assert resp.status_code in (400, 409, 422), f"已确认单应拒绝: {resp.status_code} {resp.text}"
 
 
 def test_admin_manual_confirm_orderB(api, admin_token):
@@ -107,6 +96,13 @@ def test_admin_manual_confirm_orderB(api, admin_token):
         token=admin_token,
     )
     assert resp.status_code == 200 and resp.json()["status"] == "confirmed"
+    # 重复确认 → 状态机拒绝
+    resp2 = api.request(
+        "POST", f"/admin/v1/payments/{state['orderB_id']}/manual",
+        json={"status": "confirmed"},
+        token=admin_token,
+    )
+    assert resp2.status_code in (400, 409, 422), f"重复确认应拒绝: {resp2.status_code}"
 
 
 def test_subscription_active_after_payment(api):

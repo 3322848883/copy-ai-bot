@@ -16,16 +16,21 @@ type Bot = {
   fixed_amount_usdt: number | null;
   percent: number | null;
   leverage: number;
+  leverage_mode?: string;
+  sync_on_join?: string;
   margin_mode: string;
   max_total_position_usdt: number;
   virtual_locked_usdt: number;
   status: string;
   paper: boolean;
+  paper_start_balance?: number;
+  free_balance?: number | null;
   pnl: { open_positions: number; total_notional_usdt: number; unrealized_pnl_usdt: number; realized_pnl_usdt: number };
 };
 
-type Position = { symbol: string; side: string; qty: number; entry_price: number; mark_price: number; unrealized_pnl: number };
-type Order = { id: number; action: string; qty: number; status: string; failure_category: string | null; fail_reason?: string | null; latency_ms: number; created_at?: string | null; executed_at?: string | null };
+type Position = { symbol: string; side: string; qty: number; entry_price: number; mark_price: number; unrealized_pnl: number; notional_usdt: number };
+type Order = { id: number; action: string; qty: number; filled_qty?: number; status: string; failure_category: string | null; fail_reason?: string | null; latency_ms: number; created_at?: string | null; executed_at?: string | null; symbol?: string | null; timeline?: Array<{ stage: string; label: string; at: string | null; status: string; detail: string }> };
+type FundingItem = { symbol: string; amount: number; asset: string; time: number | null };
 
 const STATUS_META: Record<string, { label: string; color: string }> = {
   active: { label: "运行中", color: "#28c464" },
@@ -62,14 +67,27 @@ export default function MyBotsPage() {
   const [confirmText, setConfirmText] = useState("");
   const [configTarget, setConfigTarget] = useState<Bot | null>(null);
   const [cfgForm, setCfgForm] = useState({
-    amount_mode: "percent" as "fixed" | "percent",
+    amount_mode: "percent" as "fixed" | "percent" | "position_ratio",
     percent: 20,
     fixed_amount_usdt: 500,
     leverage: 10,
+    leverage_mode: "fixed" as "fixed" | "follow" | "max",
     margin_mode: "isolated",
     max_total_position_usdt: 10000,
   });
   const [cfgMsg, setCfgMsg] = useState("");
+  // ★ P1：资金费 / 评分 / 立即同步
+  const [funding, setFunding] = useState<{ items: FundingItem[]; note?: string } | null>(null);
+  const [fundingLoading, setFundingLoading] = useState(false);
+  const [syncing, setSyncing] = useState<number | null>(null);
+  const [ratingTarget, setRatingTarget] = useState<Bot | null>(null);
+  const [rating, setRating] = useState(5);
+  const [ratingComment, setRatingComment] = useState("");
+  const [ratingMsg, setRatingMsg] = useState("");
+  // ★ 模拟盘重置（清空持仓并恢复初始资金）
+  const [resetTarget, setResetTarget] = useState<Bot | null>(null);
+  const [resetBalance, setResetBalance] = useState(10000);
+  const [resetMsg, setResetMsg] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -136,10 +154,11 @@ export default function MyBotsPage() {
 
   function openConfig(bot: Bot) {
     setCfgForm({
-      amount_mode: bot.amount_mode === "fixed" ? "fixed" : "percent",
+      amount_mode: (bot.amount_mode === "fixed" || bot.amount_mode === "position_ratio" ? bot.amount_mode : "percent") as "fixed" | "percent" | "position_ratio",
       percent: bot.percent ?? 20,
       fixed_amount_usdt: bot.fixed_amount_usdt ?? 500,
       leverage: bot.leverage,
+      leverage_mode: (bot.leverage_mode === "follow" || bot.leverage_mode === "max" ? bot.leverage_mode : "fixed") as "fixed" | "follow" | "max",
       margin_mode: bot.margin_mode,
       max_total_position_usdt: bot.max_total_position_usdt,
     });
@@ -157,9 +176,10 @@ export default function MyBotsPage() {
           method: "PATCH",
           body: JSON.stringify({
             amount_mode: cfgForm.amount_mode,
-            percent: cfgForm.amount_mode === "percent" ? cfgForm.percent : null,
+            percent: cfgForm.amount_mode !== "fixed" ? cfgForm.percent : null,
             fixed_amount_usdt: cfgForm.amount_mode === "fixed" ? cfgForm.fixed_amount_usdt : null,
             leverage: cfgForm.leverage,
+            leverage_mode: cfgForm.leverage_mode,
             margin_mode: cfgForm.margin_mode,
             max_total_position_usdt: cfgForm.max_total_position_usdt,
           }),
@@ -171,6 +191,73 @@ export default function MyBotsPage() {
       load();
     } catch (e) {
       setCfgMsg(e instanceof Error ? e.message : "保存失败");
+    }
+  }
+
+  /** 立即同步交易所持仓（只读，不下单/不反向开仓）。 */
+  async function onSync(bot: Bot) {
+    setErr(""); setMsg(""); setSyncing(bot.id);
+    try {
+      const r = await apiFetch<{ message: string }>(`/v1/bots/${bot.id}/sync-positions`, { method: "POST" }, tokenStore.access);
+      setMsg(r.message);
+      if (expanded === bot.id) {
+        const [p, o] = await Promise.all([
+          apiFetch<{ items: Position[] }>(`/v1/bots/${bot.id}/positions`, {}, tokenStore.access),
+          apiFetch<{ items: Order[] }>(`/v1/bots/${bot.id}/orders`, {}, tokenStore.access),
+        ]);
+        setPositions(p.items);
+        setOrders(o.items);
+      }
+      load();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "同步失败");
+    } finally {
+      setSyncing(null);
+    }
+  }
+
+  async function onLoadFunding(bot: Bot) {
+    setFundingLoading(true);
+    try {
+      const r = await apiFetch<{ items: FundingItem[]; note?: string }>(`/v1/bots/${bot.id}/funding-fees`, {}, tokenStore.access);
+      setFunding(r);
+    } catch (e) {
+      setFunding({ items: [], note: e instanceof Error ? e.message : "查询失败" });
+    } finally {
+      setFundingLoading(false);
+    }
+  }
+
+  async function onSubmitRating() {
+    if (!ratingTarget) return;
+    setRatingMsg("");
+    try {
+      const r = await apiFetch<{ message: string; rating: number; review_count: number }>(
+        `/v1/strategies/${ratingTarget.strategy_id}/reviews`,
+        { method: "POST", body: JSON.stringify({ rating, comment: ratingComment || undefined }) },
+        tokenStore.access
+      );
+      setRatingMsg(`${r.message}（当前 ${r.rating} 分 · ${r.review_count} 人评价）`);
+      setTimeout(() => { setRatingTarget(null); setRatingMsg(""); setRatingComment(""); }, 1200);
+    } catch (e) {
+      setRatingMsg(e instanceof Error ? e.message : "提交失败");
+    }
+  }
+
+  async function onResetPaper() {
+    if (!resetTarget) return;
+    setResetMsg("");
+    try {
+      const r = await apiFetch<{ paper_start_balance: number }>(
+        `/v1/bots/${resetTarget.id}/reset-paper`,
+        { method: "POST", body: JSON.stringify({ balance: resetBalance }) },
+        tokenStore.access
+      );
+      setMsg(`「${resetTarget.strategy_name}」模拟盘已重置，初始资金 ${fmtNum(r.paper_start_balance)} USDT`);
+      setResetTarget(null);
+      load();
+    } catch (e) {
+      setResetMsg(e instanceof Error ? e.message : "重置失败");
     }
   }
 
@@ -326,6 +413,12 @@ export default function MyBotsPage() {
                       {bot.paper && (
                         <span style={{ fontSize: 11, color: "var(--accent)", background: "var(--accent-soft)", padding: "2px 8px", borderRadius: 12 }}>模拟盘</span>
                       )}
+                      {bot.paper && bot.free_balance != null && (
+                        <span style={{ fontSize: 11, color: bot.free_balance >= 0 ? "var(--success)" : "var(--danger)", background: "rgba(40,196,100,0.1)", padding: "2px 8px", borderRadius: 12 }}>
+                          余额 {fmtNum(bot.free_balance)}
+                        </span>
+                      )}
+                      <span style={{ fontSize: 11, color: "var(--muted)", border: "1px solid var(--rule)", padding: "1px 6px", borderRadius: 10 }}>{bot.exchange.toUpperCase()}</span>
                       <span style={{ fontFamily: "var(--font-geist-mono)", fontSize: 10, color: "var(--tertiary)", fontWeight: 400 }}>#{String(bot.id).padStart(4, "0")}</span>
                     </span>
                     <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--muted)" }}>
@@ -345,7 +438,7 @@ export default function MyBotsPage() {
                       ["方向", dir.text, dir.color],
                       ["杠杆", `${bot.leverage}×`, undefined],
                       ["保证金模式", bot.margin_mode === "isolated" ? "逐仓" : "全仓", undefined],
-                      ["跟单比例", bot.amount_mode === "fixed" ? `${fmtNum(bot.fixed_amount_usdt ?? 0)} USDT` : `${bot.percent ?? 0}%`, undefined],
+                      ["跟单比例", bot.amount_mode === "fixed" ? `${fmtNum(bot.fixed_amount_usdt ?? 0)} USDT` : bot.amount_mode === "position_ratio" ? "按仓位比例（跟随带单员）" : `${bot.percent ?? 0}%`, undefined],
                       ["名义价值", `${fmtNum(bot.pnl.total_notional_usdt)} USDT`, undefined],
                       ["已实现盈亏", `${bot.pnl.realized_pnl_usdt >= 0 ? "+" : ""}${fmtNum(bot.pnl.realized_pnl_usdt)}`, bot.pnl.realized_pnl_usdt >= 0 ? "var(--success)" : "var(--danger)"],
                       ["未实现盈亏", `${bot.pnl.unrealized_pnl_usdt >= 0 ? "+" : ""}${fmtNum(bot.pnl.unrealized_pnl_usdt)}`, bot.pnl.unrealized_pnl_usdt >= 0 ? "var(--success)" : "var(--danger)"],
@@ -390,6 +483,26 @@ export default function MyBotsPage() {
                         </button>
                       )}
                       <button className="btn btn-secondary" style={{ padding: "6px 14px", fontSize: 12 }} onClick={() => openConfig(bot)}>修改配置</button>
+                      {!bot.paper && (
+                        <button
+                          className="btn btn-secondary"
+                          style={{ padding: "6px 14px", fontSize: 12 }}
+                          disabled={syncing === bot.id}
+                          onClick={() => onSync(bot)}
+                        >
+                          {syncing === bot.id ? "同步中…" : "同步持仓"}
+                        </button>
+                      )}
+                      <button className="btn btn-secondary" style={{ padding: "6px 14px", fontSize: 12 }} onClick={() => { setRating(5); setRatingMsg(""); setRatingComment(""); setRatingTarget(bot); }}>评价策略</button>
+                      {bot.paper && (
+                        <button
+                          className="btn btn-secondary"
+                          style={{ padding: "6px 14px", fontSize: 12 }}
+                          onClick={() => { setResetBalance(bot.paper_start_balance ?? 10000); setResetMsg(""); setResetTarget(bot); }}
+                        >
+                          重置模拟盘
+                        </button>
+                      )}
                       <button className="btn btn-secondary" style={{ padding: "6px 14px", fontSize: 12 }} onClick={() => onExpand(bot)}>
                         {expanded === bot.id ? "收起" : "详情"}
                       </button>
@@ -409,6 +522,31 @@ export default function MyBotsPage() {
                       {loadingDetail ? (
                         <div style={{ color: "var(--muted)", fontSize: 13 }}>加载中…</div>
                       ) : (
+                        <>
+                        <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
+                          <button className="btn btn-secondary" style={{ padding: "4px 12px", fontSize: 12 }} onClick={() => onLoadFunding(bot)}>
+                            {fundingLoading ? "查询中…" : "资金费流水"}
+                          </button>
+                          <span style={{ fontSize: 11, color: "var(--tertiary)" }}>
+                            同步持仓仅把交易所现有仓位归属到本机器人，不下单、不做反向开仓。
+                          </span>
+                        </div>
+                        {funding && (
+                          <div style={{ marginBottom: 12, padding: 12, border: "1px solid var(--rule)", borderRadius: 8, background: "#070e1a" }}>
+                            {funding.note && <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 6 }}>{funding.note}</div>}
+                            {funding.items.length === 0 ? (
+                              <div style={{ fontSize: 12, color: "var(--muted)" }}>暂无资金费记录</div>
+                            ) : (
+                              funding.items.slice(0, 20).map((f, idx) => (
+                                <div key={`${f.symbol}-${idx}`} style={{ display: "flex", justifyContent: "space-between", fontSize: 12, padding: "4px 0", borderBottom: "1px solid var(--rule)" }}>
+                                  <span>{f.symbol}</span>
+                                  <span style={{ color: f.amount >= 0 ? "var(--success)" : "var(--danger)" }}>{f.amount >= 0 ? "+" : ""}{f.amount.toFixed(4)} {f.asset}</span>
+                                  <span style={{ color: "var(--muted)" }}>{f.time ? new Date(f.time).toLocaleString("zh-CN") : "—"}</span>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        )}
                         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 20 }}>
                           <div>
                             <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>当前持仓</div>
@@ -418,7 +556,7 @@ export default function MyBotsPage() {
                               positions.map((p) => (
                                 <div key={p.symbol} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, padding: "6px 0", borderBottom: "1px solid var(--rule)" }}>
                                   <span>{p.symbol} <span style={{ color: p.side === "long" ? "var(--success)" : "var(--danger)" }}>{p.side === "long" ? "多" : "空"}</span></span>
-                                  <span>{p.qty} @ {p.entry_price}</span>
+                                  <span>{p.qty} @ {p.entry_price} · 标记 {p.mark_price} · 名义 {fmtNum(p.notional_usdt)}</span>
                                   <span style={{ color: p.unrealized_pnl >= 0 ? "var(--success)" : "var(--danger)" }}>{p.unrealized_pnl.toFixed(2)}</span>
                                 </div>
                               ))
@@ -433,7 +571,7 @@ export default function MyBotsPage() {
                                 <div key={o.id} style={{ fontSize: 12, padding: "6px 0", borderBottom: "1px solid var(--rule)" }}>
                                   <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
                                     <span style={{ whiteSpace: "nowrap" }}>{localDateTime(o.created_at ?? o.executed_at)}</span>
-                                    <span style={{ color: "var(--muted)", whiteSpace: "nowrap" }}>{o.action.toUpperCase()} {o.qty}</span>
+                                    <span style={{ color: "var(--muted)", whiteSpace: "nowrap" }}>{o.symbol ? `${o.symbol} · ` : ""}{o.action.toUpperCase()} 成交 {o.filled_qty ?? 0}/{o.qty}</span>
                                     {o.status === "filled" ? (
                                       <span>成交 ({o.latency_ms}ms)</span>
                                     ) : (
@@ -451,11 +589,23 @@ export default function MyBotsPage() {
                                       失败: {o.fail_reason || o.failure_category || "?"}
                                     </div>
                                   )}
+                                  {o.timeline && o.timeline.length > 0 && (
+                                    <div style={{ marginTop: 4, display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center", fontSize: 11 }}>
+                                      {o.timeline.map((t, idx) => (
+                                        <span key={t.stage} style={{ color: t.status === "failed" ? "var(--danger)" : "var(--tertiary)" }}>
+                                          {t.label}
+                                          {t.at ? ` ${new Date(t.at).toLocaleTimeString("zh-CN", { hour12: false })}` : ""}
+                                          {idx < o.timeline!.length - 1 ? " →" : ""}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
                                 </div>
                               ))
                             )}
                           </div>
                         </div>
+                        </>
                       )}
                     </div>
                   )}
@@ -545,9 +695,19 @@ export default function MyBotsPage() {
             <div style={{ color: "var(--muted)", fontSize: 12 }}>修改后立即生效，适用于后续新开仓位</div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               <div>
-                <label className="label">杠杆（1-125x）</label>
+                <label className="label">杠杆模式</label>
+                <select className="input" value={cfgForm.leverage_mode} onChange={(e) => setCfgForm({ ...cfgForm, leverage_mode: e.target.value as "fixed" | "follow" | "max" })}>
+                  <option value="fixed">固定杠杆</option>
+                  <option value="follow">跟随交易员</option>
+                  <option value="max">该币种最大</option>
+                </select>
+              </div>
+              <div>
+                <label className="label">{cfgForm.leverage_mode === "fixed" ? "杠杆（1-125x）" : "兜底杠杆（1-125x）"}</label>
                 <input className="input" type="number" min={1} max={125} value={cfgForm.leverage} onChange={(e) => setCfgForm({ ...cfgForm, leverage: Number(e.target.value) })} />
               </div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               <div>
                 <label className="label">保证金模式</label>
                 <select className="input" value={cfgForm.margin_mode} onChange={(e) => setCfgForm({ ...cfgForm, margin_mode: e.target.value })}>
@@ -555,23 +715,22 @@ export default function MyBotsPage() {
                   <option value="cross">全仓</option>
                 </select>
               </div>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               <div>
                 <label className="label">跟单比例方式</label>
-                <select className="input" value={cfgForm.amount_mode} onChange={(e) => setCfgForm({ ...cfgForm, amount_mode: e.target.value as "fixed" | "percent" })}>
+                <select className="input" value={cfgForm.amount_mode} onChange={(e) => setCfgForm({ ...cfgForm, amount_mode: e.target.value as "fixed" | "percent" | "position_ratio" })}>
                   <option value="percent">按比例</option>
+                  <option value="position_ratio">按仓位比例（跟随带单员）</option>
                   <option value="fixed">固定金额</option>
                 </select>
               </div>
-              <div>
-                <label className="label">{cfgForm.amount_mode === "fixed" ? "固定金额（USDT）" : "跟单比例（%）"}</label>
-                {cfgForm.amount_mode === "fixed" ? (
-                  <input className="input" type="number" min={1} value={cfgForm.fixed_amount_usdt} onChange={(e) => setCfgForm({ ...cfgForm, fixed_amount_usdt: Number(e.target.value) })} />
-                ) : (
-                  <input className="input" type="number" min={1} max={100} value={cfgForm.percent} onChange={(e) => setCfgForm({ ...cfgForm, percent: Number(e.target.value) })} />
-                )}
-              </div>
+            </div>
+            <div>
+              <label className="label">{cfgForm.amount_mode === "fixed" ? "固定金额（USDT）" : cfgForm.amount_mode === "position_ratio" ? "兜底比例（%，信号无占比时）" : "跟单比例（%）"}</label>
+              {cfgForm.amount_mode === "fixed" ? (
+                <input className="input" type="number" min={1} value={cfgForm.fixed_amount_usdt} onChange={(e) => setCfgForm({ ...cfgForm, fixed_amount_usdt: Number(e.target.value) })} />
+              ) : (
+                <input className="input" type="number" min={1} max={100} value={cfgForm.percent} onChange={(e) => setCfgForm({ ...cfgForm, percent: Number(e.target.value) })} />
+              )}
             </div>
             <div>
               <label className="label">单笔最大名义价值（USDT）</label>
@@ -585,6 +744,71 @@ export default function MyBotsPage() {
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 6 }}>
               <button className="btn btn-secondary" onClick={() => setConfigTarget(null)}>取消</button>
               <button className="btn btn-primary" onClick={onSaveConfig}>保存配置</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 策略评分/评价 */}
+      {ratingTarget && (
+        <div
+          style={{ position: "fixed", inset: 0, background: "rgba(7,14,26,0.85)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
+          onClick={(e) => { if (e.target === e.currentTarget) setRatingTarget(null); }}
+        >
+          <div style={{ width: 440, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid var(--rule)", borderRadius: 10, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ fontSize: 16, fontWeight: 700 }}>评价「{ratingTarget.strategy_name}」</div>
+              <button className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setRatingTarget(null)}>✕</button>
+            </div>
+            <div>
+              <label className="label">评分</label>
+              <div style={{ display: "flex", gap: 6 }}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setRating(n)}
+                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: 24, color: n <= rating ? "#facc15" : "var(--tertiary)" }}
+                    aria-label={`${n} 星`}
+                  >★</button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="label">评价（可选）</label>
+              <textarea className="input" rows={3} maxLength={500} value={ratingComment} onChange={(e) => setRatingComment(e.target.value)} placeholder="跟单体验、回撤控制、执行速度…" />
+            </div>
+            {ratingMsg && <div style={{ fontSize: 12, color: ratingMsg.includes("已提交") ? "var(--success)" : "var(--danger)" }}>{ratingMsg}</div>}
+            <div style={{ display: "flex", gap: 12 }}>
+              <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setRatingTarget(null)}>取消</button>
+              <button className="btn btn-primary" style={{ flex: 1 }} onClick={onSubmitRating}>提交评价</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 模拟盘重置：清空持仓快照，可指定新的初始资金 */}
+      {resetTarget && (
+        <div
+          style={{ position: "fixed", inset: 0, background: "rgba(7,14,26,0.85)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
+          onClick={(e) => { if (e.target === e.currentTarget) setResetTarget(null); }}
+        >
+          <div style={{ width: 440, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid var(--rule)", borderRadius: 10, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ fontSize: 16, fontWeight: 700 }}>重置「{resetTarget.strategy_name}」模拟盘？</div>
+              <button className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setResetTarget(null)}>✕</button>
+            </div>
+            <div style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.8 }}>
+              将清空该机器人的全部模拟持仓与盈亏记录，并按下方资金重新开始。历史订单保留可查。
+            </div>
+            <div>
+              <label className="label">初始资金（USDT）</label>
+              <input className="input" type="number" min={1} value={resetBalance} onChange={(e) => setResetBalance(Number(e.target.value))} />
+            </div>
+            {resetMsg && <div style={{ color: "var(--danger)", fontSize: 13 }}>{resetMsg}</div>}
+            <div style={{ display: "flex", gap: 12, marginTop: 6 }}>
+              <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setResetTarget(null)}>取消</button>
+              <button className="btn btn-primary" style={{ flex: 1 }} onClick={onResetPaper}>确认重置</button>
             </div>
           </div>
         </div>

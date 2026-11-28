@@ -58,7 +58,8 @@ async def bind_invite(body: BindInviteIn, db: DbDep, user_id: int = Depends(get_
     svc = IdentityService(db, AuditService(db))
     identity = await svc.bind_invite_code(user_id, body.code)
     return {
-        "invite_code": identity.invite_code,
+        # 返回本次绑定的邀请码（identity.invite_code 是用户自己的专属码，不再被覆盖）
+        "invite_code": body.code.strip().upper(),
         "identity_type": identity.identity_type,
         "sub_account": identity.identity_type == "sub_account",
     }

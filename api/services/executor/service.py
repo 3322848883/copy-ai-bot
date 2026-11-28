@@ -53,6 +53,7 @@ class OrderRouter:
         api_key: str,
         api_secret: str,
         client_order_id: str | None = None,
+        passphrase: str = "",
     ) -> ExecResult:
         """执行下单。signal_price=None 表示市价（mock 允许）。"""
         start = datetime.now(timezone.utc)
@@ -65,15 +66,20 @@ class OrderRouter:
         limit_price = None
         if signal_price and signal_price > 0:
             factor = 1 + (self.slippage_bps / 10_000) * (1 if side == "buy" else -1)
-            limit_price = round(signal_price * factor, 6)
+            # ★ 不要按 6 位小数硬舍入：低价币 tick=1e-8 时会把保护价压成 0.000012，
+            #   偏差可达几个百分点。保留 12 位，实际 tick 由各适配器对齐。
+            limit_price = round(signal_price * factor, 12)
 
         # ★ G07：先设杠杆、再设保证金模式。Gate 用 leverage=0 表示全仓；旧顺序
         # set_margin_mode(cross→0) 后又 set_leverage(>0)，会把全仓立即改回逐仓。
-        try:
-            await adapter.set_leverage(symbol, leverage, api_key, api_secret)
-            await adapter.set_margin_mode(symbol, margin_mode, leverage, api_key, api_secret)
-        except Exception as exc:  # noqa: BLE001
-            return ExecResult(False, "leverage", f"设置杠杆/保证金模式失败: {exc}")
+        # ★ 2026-11-28：reduce_only（减仓/平仓）不调整杠杆与保证金模式——币安在
+        #   有持仓时禁止切换保证金模式（-4048），旧实现会让平仓单直接失败、仓位卡死。
+        if not reduce_only:
+            try:
+                await adapter.set_leverage(symbol, leverage, api_key, api_secret, passphrase)
+                await adapter.set_margin_mode(symbol, margin_mode, leverage, api_key, api_secret, passphrase)
+            except Exception as exc:  # noqa: BLE001
+                return ExecResult(False, "leverage", f"设置杠杆/保证金模式失败: {exc}")
 
         # 下单（失败 1 次不重试）
         try:
@@ -88,6 +94,7 @@ class OrderRouter:
                 api_secret=api_secret,
                 price=limit_price,
                 client_order_id=client_order_id,
+                passphrase=passphrase,
             )
         except Exception as exc:  # noqa: BLE001
             category = self._classify_error(str(exc))
@@ -111,10 +118,14 @@ class OrderRouter:
         reason = f"order rejected: {result.status}"
         if detail:
             reason = f"{reason} ({detail})"
+        category = "other"
         if result.status == "cancelled":
+            # IOC 零成交 = 行情在保护价之外，归因 slippage 而不是笼统 other，
+            # 后台才能统计“因滑点保护错过多少单”。
+            category = "slippage"
             reason = f"IOC 未成交自动撤销: {detail or '无对手盘/超出滑点保护'}"
         return ExecResult(
-            False, "other", reason,
+            False, category, reason,
             order_id=result.order_id, latency_ms=latency,
         )
 
@@ -122,12 +133,16 @@ class OrderRouter:
         msg_l = msg.lower()
         rules = [
             ("balance", ("balance", "insufficient", "margin")),
-            ("permission", ("permission", "forbidden", "denied", "api key")),
-            ("leverage", ("leverage", "leverage_set")),
-            ("symbol", ("symbol", "contract", "instrument")),
-            ("min_size", ("min size", "too small", "minimum")),
-            ("network", ("network", "timeout", "connect", "econnreset")),
-            ("price_deviation", ("price", "deviation", "limit")),
+            ("permission", ("permission", "forbidden", "denied", "api key", "-2015")),
+            ("leverage", ("leverage", "leverage_set", "margin type", "-4046", "-4048", "-4028")),
+            ("symbol", ("symbol", "contract", "instrument", "-1121", "invalid symbol")),
+            # ★ 币安精度/最小名义额：-1013 Filter failure / -1111 Precision / -4164 notional
+            ("min_size", (
+                "min size", "too small", "minimum", "lot_size", "filter failure",
+                "notional", "precision", "-1013", "-1111", "-4164", "-4003",
+            )),
+            ("network", ("network", "timeout", "connect", "econnreset", "timestamp", "recvwindow", "-1021")),
+            ("price_deviation", ("price", "deviation", "limit", "-4131")),
             ("slippage", ("slippage", "slippage_protection")),
         ]
         for cat, kws in rules:

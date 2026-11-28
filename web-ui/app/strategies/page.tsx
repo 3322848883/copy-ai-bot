@@ -28,6 +28,13 @@ type Strategy = {
   source?: string;
   hide_position?: boolean | null;
   follow_enabled?: boolean;
+  live_metrics?: {
+    unrealized_pnl_usdt: number;
+    roi_pct: number | null;
+    roi_basis: "margin" | "notional" | null;
+    positions_count: number;
+    stale: boolean;
+  } | null;
 };
 
 const STYLE_LABEL: Record<string, string> = { trend: "趋势", range: "震荡", momentum: "动量" };
@@ -224,6 +231,27 @@ export default function StrategiesPage() {
                         <div style={{ fontFamily: "var(--font-geist-mono)", fontSize: 17, fontWeight: 600, marginTop: 2 }}>{s.win_rate_all.toFixed(1)}%</div>
                       </div>
                     </div>
+                    {/* ★ 实时浮动盈亏（live_pos 缓存，随标记价更新；无缓存不显示） */}
+                    {s.live_metrics && s.live_metrics.positions_count > 0 && (
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--muted)", marginTop: 10 }}>
+                        <span className={`badge ${s.live_metrics.stale ? "badge-warn" : "badge-ok"}`} style={{ fontSize: 9 }}>
+                          ● {s.live_metrics.stale ? "实时延迟" : "实时"}
+                        </span>
+                        <span style={{
+                          fontFamily: "var(--font-geist-mono)",
+                          color: s.live_metrics.unrealized_pnl_usdt >= 0 ? "var(--success, #28c464)" : "var(--danger, #ef4444)",
+                        }}>
+                          {s.live_metrics.unrealized_pnl_usdt >= 0 ? "+" : ""}
+                          {s.live_metrics.unrealized_pnl_usdt.toLocaleString("en-US", { maximumFractionDigits: 2 })} U
+                        </span>
+                        <span>浮动</span>
+                        {s.live_metrics.roi_pct != null && (
+                          <span style={{ fontFamily: "var(--font-geist-mono)" }}>
+                            {s.live_metrics.roi_pct >= 0 ? "+" : ""}{s.live_metrics.roi_pct.toFixed(2)}%
+                          </span>
+                        )}
+                      </div>
+                    )}
                     {/* 迷你收益曲线 spark（★ 真实每日累计序列，与详情页收益曲线同源） */}
                     <div style={{ height: 52, position: "relative" }}>
                       {sparkVals.length >= 2 ? (
@@ -306,7 +334,7 @@ export default function StrategiesPage() {
 
         {/* ★ 跟单弹窗（与策略详情共用 FollowModal，设置完全一致） */}
         <FollowModal
-          strategy={creating ? { id: creating.id, display_name: creating.display_name, style: creating.style, max_drawdown: creating.max_drawdown } : null}
+          strategy={creating ? { id: creating.id, display_name: creating.display_name, style: creating.style, max_drawdown: creating.max_drawdown, exchange: creating.exchange } : null}
           onClose={() => setCreating(null)}
         />
       </div>

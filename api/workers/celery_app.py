@@ -22,6 +22,12 @@ celery_app = Celery(
         "api.workers.tasks_order",
         # ★ 生产核查修复：copy.process_signal 任务定义于此，必须随 worker 注册
         "api.workers.consumer_signal",
+        # ★ 币安成交驱动采集（手工/应急入口；生产由 binance_poller 常驻进程负责）
+        "api.workers.binance_signal",
+        # ★ 币安已平仓历史回补（position-history → 画像/复盘）
+        "api.workers.binance_history",
+        # ★ 币安带单榜画像同步（榜单口径 ROI/胜率/回撤，每日 01:10）
+        "api.workers.binance_leaderboard",
     ],
 )
 
@@ -37,6 +43,18 @@ celery_app.conf.update(
             "task": "profile.sync_daily",
             # ★ 修复：0-5 点每小时一次（原 6h×4 次与"每日画像"语义不符）
             "schedule": crontab(hour="0-5", minute="0"),
+            "options": {"expires": 60 * 30},
+        },
+        # ★ 币安平仓历史回补（00:30 错开整点画像任务）：胜率/回撤/交易天数来源
+        "profile-backfill-binance": {
+            "task": "profile.backfill_binance",
+            "schedule": crontab(hour="0", minute="30"),
+            "options": {"expires": 60 * 30},
+        },
+        # ★ 币安榜单画像（01:10，紧跟平仓回补）：官方榜单口径覆盖 ROI/胜率/回撤
+        "profile-sync-binance-leaderboard": {
+            "task": "profile.sync_binance_leaderboard",
+            "schedule": crontab(hour="1", minute="10"),
             "options": {"expires": 60 * 30},
         },
         # ★ M2 T2.1：公开带单广场采集（每 30 分钟）

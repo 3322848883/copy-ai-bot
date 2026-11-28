@@ -23,7 +23,9 @@ class VerifyEmailIn(BaseModel):
 
 
 class LoginIn(BaseModel):
-    email: EmailStr
+    # 登录只按库中已有账号校验，不做邮箱格式强校验：
+    # 否则 admin@local.test 等保留域账号会被 EmailStr 拒之门外（422）
+    email: str = Field(min_length=3, max_length=255)
     password: str
 
 

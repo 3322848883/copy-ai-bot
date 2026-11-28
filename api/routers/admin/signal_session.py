@@ -124,15 +124,20 @@ async def search_leaders(
     keyword: str,
     page: int = 1,
     page_size: int = 20,
+    exchange: str = "gate",
     _: Any = Depends(get_current_admin),
 ) -> dict:
-    """★ 搜索跟单交易员（只展示，不跟单）：按昵称/ID 查 Gate 带单员画像。
+    """★ 搜索跟单交易员（只展示，不跟单）：按昵称/ID 查画像。
 
-    复用已登录的持久化浏览会话调 Gate 接口。
-    仅用于后台人工确认要跟单的对象，不触发任何跟单/下单操作。
-    - keyword 为昵称 → 走 /apiw/v2/copy/leader/search 模糊匹配
-    - keyword 为纯数字 ID → 走 /api/copytrade/copy_trading/trader/detail/{id} 精确查（★ 兜底）
+    - exchange=binance：官方公开接口（榜单 query-list / chart-data），无需登录
+      · 昵称 → 榜单多页扫描模糊匹配（覆盖榜单前列数百名）
+      · 纯数字 → 按 portfolioId 精确校验并返回指标
+    - 其余（默认 gate）：复用已登录的持久化浏览会话调 Gate 接口
+      · keyword 为昵称 → /apiw/v2/copy/leader/search 模糊匹配
+      · keyword 为纯数字 ID → /api/copytrade/copy_trading/trader/detail/{id} 精确查
     """
+    if (exchange or "").strip().lower() == "binance":
+        return await _search_binance_leaders(keyword, page, page_size)
     settings = get_settings()
     if not settings.signal_session_enabled:
         return {"ok": False, "message": "signal_session 功能未启用", "items": []}
@@ -166,3 +171,197 @@ async def search_leaders(
         return {"ok": False, "message": "搜索接口失败或未登录（请先在「登录 Gate」页完成登录）", "items": []}
     return {"ok": True, "keyword": kw, "items": items, "page": page, "page_size": page_size,
             "source": "search"}
+
+
+# ── 币安公开搜索（无需登录/WAF 浏览器） ──────────────────────────────
+
+BINANCE_LB_URL = (
+    "https://www.binance.com/bapi/futures/v1/friendly/future/"
+    "copy-trade/home-page/query-list"
+)
+BINANCE_CHART_URL = (
+    "https://www.binance.com/bapi/futures/v1/public/future/"
+    "copy-trade/lead-portfolio/chart-data"
+)
+# 昵称搜索最多扫描页数（每页 50，约覆盖榜单前 300 名）
+BINANCE_SCAN_PAGES = 6
+
+
+def _binance_item(row: dict) -> dict:
+    """榜单条目 → 后台搜索结果结构（字段与 Gate 搜索保持一致）。"""
+    cur = int(row.get("currentCopyCount") or 0)
+    mx = int(row.get("maxCopyCount") or 0)
+    return {
+        "leader_id": str(row.get("leadPortfolioId") or ""),
+        "nick": str(row.get("nickname") or ""),
+        "roi_30d": round(float(row.get("roi") or 0), 2),
+        "win_rate_all": round(float(row.get("winRate") or 0), 2),
+        "max_drawdown": round(float(row.get("mdd") or 0), 2),
+        "followers": cur,
+        "is_follow": False,
+        "is_full": bool(mx and cur >= mx),
+        "hide_position": None if row.get("portfolioType") in (None, "PUBLIC") else True,
+        "abstract": row.get("aiSummary"),
+    }
+
+
+async def _search_binance_leaders(keyword: str, page: int, page_size: int) -> dict:
+    """币安带单员搜索：昵称走榜单扫描，纯数字按 portfolioId 精确校验。"""
+    import httpx
+
+    from api.core.config import get_settings
+
+    kw = (keyword or "").strip()
+    if not kw:
+        return {"ok": False, "message": "请输入昵称或 portfolioId", "items": []}
+    settings = get_settings()
+    client_kwargs: dict = {
+        "timeout": httpx.Timeout(25.0),
+        "headers": {
+            "Content-Type": "application/json",
+            "clienttype": "web",
+            "lang": "zh-CN",
+            "User-Agent": "Mozilla/5.0",
+            "Accept": "application/json",
+        },
+    }
+    if settings.binance_proxy_url:
+        client_kwargs["proxy"] = settings.binance_proxy_url
+
+    async def fetch_page(client: httpx.AsyncClient, nickname: str, page_no: int) -> list[dict]:
+        resp = await client.post(
+            BINANCE_LB_URL,
+            json={
+                "pageNumber": page_no,
+                "pageSize": 50,
+                "timeRange": "30D",
+                "dataType": "ROI",
+                "hideFull": False,
+                "nickname": nickname,
+                "order": "DESC",
+                "portfolioType": "PUBLIC",
+                "groupType": "ALL",
+            },
+        )
+        resp.raise_for_status()
+        return ((resp.json() or {}).get("data") or {}).get("list") or []
+
+    try:
+        async with httpx.AsyncClient(**client_kwargs) as client:
+            if kw.isdigit():
+                resp = await client.get(
+                    BINANCE_CHART_URL,
+                    params={"dataType": "ROI", "portfolioId": kw, "timeRange": "30D"},
+                )
+                data = (resp.json() or {}).get("data") or [] if resp.status_code == 200 else []
+                nonzero = any(abs(float(r.get("value") or 0)) > 0 for r in data if isinstance(r, dict))
+                if not nonzero:
+                    return {
+                        "ok": False,
+                        "message": "未找到该 portfolioId（收益曲线全为 0），请确认 ID",
+                        "items": [],
+                    }
+                # 尝试在榜单中补全昵称与指标
+                hit: dict | None = None
+                for p in range(1, BINANCE_SCAN_PAGES + 1):
+                    try:
+                        rows = await fetch_page(client, "", p)
+                    except Exception:  # noqa: BLE001 单页失败跳过，避免整体失败
+                        rows = []
+                    if not rows:
+                        break
+                    for row in rows:
+                        if str(row.get("leadPortfolioId")) == kw:
+                            hit = row
+                            break
+                    if hit:
+                        break
+                    await asyncio.sleep(0.25)
+                if hit is not None:
+                    return {
+                        "ok": True,
+                        "keyword": kw,
+                        "items": [_binance_item(hit)],
+                        "page": 1,
+                        "page_size": 1,
+                        "source": "binance-id",
+                        "message": "按 portfolioId 精确命中",
+                    }
+                roi30 = round(float(data[-1].get("value") or 0), 2) if data else 0.0
+                return {
+                    "ok": True,
+                    "keyword": kw,
+                    "items": [
+                        {
+                            "leader_id": kw,
+                            "nick": "（榜单外，昵称由回填任务自动获取）",
+                            "roi_30d": roi30,
+                            "win_rate_all": 0.0,
+                            "max_drawdown": 0.0,
+                            "followers": 0,
+                            "is_follow": False,
+                            "is_full": False,
+                            "hide_position": None,
+                        }
+                    ],
+                    "page": 1,
+                    "page_size": 1,
+                    "source": "binance-chart",
+                    "message": "该交易员不在榜单前列，指标仅含官方 30 天收益率；可直接设为数据源",
+                }
+
+            # 昵称搜索：先按昵称精确请求，再空昵称扫描 + 本地模糊过滤
+            items: list[dict] = []
+            seen: set[str] = set()
+            try:
+                rows = await fetch_page(client, kw, 1)
+            except Exception:  # noqa: BLE001
+                rows = []
+            for row in rows:
+                pid = str(row.get("leadPortfolioId") or "")
+                if pid and pid not in seen:
+                    seen.add(pid)
+                    items.append(_binance_item(row))
+            if not items:
+                for p in range(1, BINANCE_SCAN_PAGES + 1):
+                    try:
+                        rows = await fetch_page(client, "", p)
+                    except Exception:  # noqa: BLE001 单页失败跳过
+                        rows = []
+                    if not rows:
+                        break
+                    for row in rows:
+                        nick = str(row.get("nickname") or "")
+                        pid = str(row.get("leadPortfolioId") or "")
+                        if pid and pid not in seen and kw.lower() in nick.lower():
+                            seen.add(pid)
+                            items.append(_binance_item(row))
+                    if len(items) >= page_size:
+                        break
+                    await asyncio.sleep(0.25)
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "ok": False,
+            "message": f"币安搜索失败：{type(exc).__name__} {exc}".strip(),
+            "items": [],
+        }
+
+    if not items:
+        return {
+            "ok": False,
+            "message": (
+                f"榜单前 {BINANCE_SCAN_PAGES * 50} 名内未找到「{kw}」。"
+                "币安无公开昵称搜索接口，可改用 portfolioId 精确导入"
+                "（从详情页 URL lead-details/{portfolioId} 获取）"
+            ),
+            "items": [],
+        }
+    return {
+        "ok": True,
+        "keyword": kw,
+        "items": items[:page_size],
+        "page": page,
+        "page_size": page_size,
+        "source": "binance-leaderboard",
+        "message": f"在币安榜单前 {BINANCE_SCAN_PAGES * 50} 名中找到 {len(items)} 个匹配",
+    }

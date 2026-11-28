@@ -52,9 +52,37 @@ class Settings(BaseSettings):
     #   空 = 直连；本地生产测试经主机代理中继 http://host.docker.internal:17897。
     gate_ws_proxy_url: str = ""
 
+    # ── 币安跟单采集（成交驱动：operation-history → 持仓推导；AWS WAF 双通道）──
+    #   与 TS 分支 packages/collectors/src/binance.ts 对齐，移植为 Python 实现。
+    binance_proxy_url: str = ""          # 默认直连代理；空=直连（WAF 挑战时自动降级浏览器）
+    # 按 portfolioId 分配独立出口代理：`id=proxy,id2=proxy2`（逗号/分号/空白分隔），
+    # 未配置的源走 binance_proxy_url；独立出口可让每个源各自按 2s 节流并行采集
+    binance_proxy_map: str = ""
+    binance_collect_mode: str = "auto"   # auto=直连优先(浏览器兜底) / direct / browser
+    binance_locale: str = "zh-CN"
+    binance_browser_path: str = ""       # Chrome 可执行文件；空=channel chrome
+    # 健康探测 portfolioId（币安无公开榜单，信号源由后台人工导入）
+    binance_probe_leader_id: str = "5075281354358777856"
+    # 相邻请求最小间隔（实测 <2s 触发 code=11012005 限流，勿下调）
+    binance_min_request_gap_ms: int = 2000
+    binance_poll_interval: float = 0.5   # 轮询间隔(秒)：请求节流已是瓶颈，只留最小喘息
+    binance_order_page_size: int = 50    # order-history 仅可取最新 50 笔
+    # ★ 分层轮询：2s/请求的节流配额优先给「有活跃跟单」的热源。
+    #   热源（有 active CopyBot）= 每轮必采；温源（listed/paused）= 低频补采供广场展示；
+    #   冷源（已导入未建策略）= 更低频建历史供审核。单轮限额防止冷/温源挤占热源时延。
+    binance_warm_poll_interval: int = 30     # 温源轮询间隔(秒)
+    binance_cold_poll_interval: int = 300    # 冷源轮询间隔(秒)
+    binance_warm_max_per_round: int = 2      # 单轮最多补采温源数
+    binance_cold_max_per_round: int = 1      # 单轮最多补采冷源数
+
     # ── 风控（默认值，后台可配置）──
     delay_redline_mode_a_ms: int = 10_000  # 模式 A 爬虫
     delay_redline_mode_b_ms: int = 5_000   # 模式 B WS
+    # ★ 币安只有“成交历史”接口，索引延迟通常 2~3 分钟（实测 120~160s），
+    #   沿用 5s/10s 红线会把币安所有开/加仓全部拒绝。单独给币安一个执行窗口。
+    delay_redline_binance_ms: int = 240_000
+    # ★ 币安信号最大执行延迟（秒）：低频源偶发索引延迟可达数十分钟，超限只归档不跟单
+    signal_max_age_seconds_binance: int = 900
     withdraw_min_usdt: float = 10.0        # ★ G13
     withdraw_fee_usdt: float = 1.0
 
@@ -74,6 +102,10 @@ class Settings(BaseSettings):
     smtp_user: str | None = None
     smtp_password: str | None = None
     mail_from: str = "no-reply@signal-saas.com"
+
+    # ── 外部消息推送（飞书/企微/Telegram/邮件/微信 iLink）──
+    notify_signal_enabled: bool = True       # 信号命中机器人后是否扇出外部渠道
+    notify_http_timeout_s: float = 10.0      # 单渠道 HTTP 超时
 
     # ── M6 T6.3 安全：CORS 白名单（逗号分隔），生产收紧 ──
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"

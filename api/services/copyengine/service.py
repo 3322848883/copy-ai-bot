@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import hashlib
 from datetime import datetime, timezone
+from decimal import ROUND_FLOOR, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -86,6 +87,9 @@ class CopyEngine:
                 sig.id, sig.exchange, sig.source_trader_id, sig.symbol, sig.action,
             )
         orders: list[CopyOrder] = []
+        # 命中机器人主人（用于订单生成后扇出外部推送，best-effort）
+        notify_user_ids: list[int] = []
+        user_status: dict[int, tuple[bool, str | None]] = {}
         for bot in bots:
             already_processed = await self.db.scalar(
                 select(CopyOrder.id).where(
@@ -127,8 +131,43 @@ class CopyEngine:
                 await self.db.commit()
             if order is not None:
                 orders.append(order)
+                if bot.user_id not in notify_user_ids:
+                    notify_user_ids.append(bot.user_id)
+                ok = order.status == "filled"
+                prev = user_status.get(bot.user_id)
+                # 同一用户多个机器人：任一失败即以失败展示
+                user_status[bot.user_id] = (
+                    ok if prev is None else (prev[0] and ok),
+                    None if ok else (prev[1] if prev and prev[1] else order.fail_reason),
+                )
                 await self._push_order_update(bot, sig, order)
+        # 订单事务已提交：外部推送（飞书/企微/TG/邮件/微信）失败只记日志，绝不影响下单
+        if notify_user_ids:
+            try:
+                from api.services.notification.fanout import NotifyFanoutService
+
+                leader_name = await self._leader_name(sig)
+                await NotifyFanoutService(self.db).notify_signal(
+                    sig, notify_user_ids, leader_name, user_status=user_status
+                )
+            except Exception:  # noqa: BLE001
+                logger.exception("signal %s 外部推送失败（已忽略）", sig.id)
         return orders
+
+    async def _leader_name(self, sig: SourceSignal) -> str:
+        """带单员展示名（取不到时回退 trader_id）。"""
+        try:
+            trader = await self.db.scalar(
+                select(Trader).where(
+                    Trader.exchange == sig.exchange,
+                    Trader.trader_id == sig.source_trader_id,
+                )
+            )
+            if trader is not None and trader.name:
+                return trader.name
+        except Exception:  # noqa: BLE001 名称查询失败不影响推送
+            pass
+        return sig.source_trader_id
 
     @staticmethod
     async def _push_order_update(bot, sig, order: CopyOrder) -> None:
@@ -230,31 +269,54 @@ class CopyEngine:
             await self.db.commit()
             return order
 
-        # 拉取 API 凭据
-        api_key_row = await self.db.get(ApiKey, bot.api_key_id)
-        if api_key_row is None:
-            order = self._fail_order(bot, sig, "permission", "API 凭据不存在")
-            self.db.add(order)
-            await self.db.commit()
-            return order
-        if (
-            api_key_row.status != "active"
-            or api_key_row.user_id != bot.user_id
-            or api_key_row.exchange != bot.exchange
-        ):
-            order = self._fail_order(bot, sig, "permission", "API 凭据已停用、归属错误或交易所不匹配")
-            self.db.add(order)
-            await self.db.commit()
-            return order
-        from api.services.apikeyvault.service import ApiKeyVaultService
+        # 拉取 API 凭据（★ 模拟盘不触达交易所，无需 API Key）
+        api_key_row = None
+        api_secret = ""
+        if getattr(bot, "paper", False):
+            if bot.api_key_id is not None:
+                # 兼容：模拟盘若绑定过 Key 仍校验归属，解密失败不影响撮合
+                candidate = await self.db.get(ApiKey, bot.api_key_id)
+                if candidate is not None and candidate.user_id == bot.user_id:
+                    api_key_row = candidate
+                    try:
+                        api_secret = self._decrypt_secret(candidate)
+                    except Exception:  # noqa: BLE001 模拟盘无需凭据，解密失败忽略
+                        api_key_row = None
+                        api_secret = ""
+        else:
+            api_key_row = await self.db.get(ApiKey, bot.api_key_id)
+            if api_key_row is None:
+                order = self._fail_order(bot, sig, "permission", "API 凭据不存在（实盘跟单必须绑定 API Key）")
+                self.db.add(order)
+                await self.db.commit()
+                return order
+            if (
+                api_key_row.status != "active"
+                or api_key_row.user_id != bot.user_id
+                or api_key_row.exchange != bot.exchange
+            ):
+                order = self._fail_order(bot, sig, "permission", "API 凭据已停用、归属错误或交易所不匹配")
+                self.db.add(order)
+                await self.db.commit()
+                return order
+            api_secret = self._decrypt_secret(api_key_row)
 
-        plain = ApiKeyVaultService(get_settings().vault_key_hex).decrypt(
-            api_key_row.ciphertext, api_key_row.nonce, api_key_row.tag, api_key_row.aad
-        )
-        parts = plain.split("\n", 1)
-        api_key_plain = parts[0]
-        api_secret = parts[1] if len(parts) > 1 else ""
-        api_key_row.api_key = api_key_plain  # 供执行使用
+        # ★ 实盘防假成交/未启用拦截：6 家均为官方真实适配器，
+        #   dev 下 Gate 仍可能处于 mock 模式（其余交易所真实调用），一律不让「实盘机器人」产生假订单
+        if not getattr(bot, "paper", False):
+            from api.exchange_clients.registry import is_mock, registered_exchanges
+
+            if bot.exchange not in registered_exchanges():
+                return await self._fail_persist(
+                    bot, sig, "permission", f"{bot.exchange} 实盘适配器未启用，已阻止下单",
+                )
+            if is_mock(bot.exchange):
+                # ★ 真实适配器也可能处于 dev mock 模式（Gate），必须同样拦截
+                return await self._fail_persist(
+                    bot, sig, "permission",
+                    f"{bot.exchange} 当前为 mock 模式（APP_ENV={get_settings().app_env}），"
+                    "已阻止假成交；实盘请以 APP_ENV=prod 运行，或改用模拟盘",
+                )
 
         # ★ G03 action 路由
         if sig.action == "close":
@@ -263,6 +325,19 @@ class CopyEngine:
             return await self._exec_reduce(bot, sig, api_key_row, api_secret)
         return await self._exec_open_add(bot, sig, api_key_row, api_secret)
 
+    @staticmethod
+    def _decrypt_secret(api_row) -> str:
+        """解密凭证并回填 api_key / api_passphrase 属性，返回 secret。"""
+        from api.services.apikeyvault.service import decrypt_credentials
+
+        api_key_plain, api_secret, passphrase = decrypt_credentials(
+            get_settings().vault_key_hex, api_row
+        )
+        api_row.api_key = api_key_plain  # 供执行使用
+        api_row.api_secret = api_secret
+        api_row.api_passphrase = passphrase
+        return api_secret
+
     # ── OPEN/ADD ──
     async def _exec_open_add(self, bot: CopyBot, sig: SourceSignal, api_row, api_secret: str) -> CopyOrder:
         contract = await self._get_contract(sig.exchange, sig.symbol)
@@ -270,20 +345,25 @@ class CopyEngine:
             return await self._fail_persist(bot, sig, "symbol", f"合约规格缺失: {sig.symbol}")
 
         balance = await self._get_free_balance(bot, api_row, api_secret)
-        # ★ 2026-08-24：下单张数换算需当前价（名义 = qty×face×price）。信号价优先，否则拉 Gate 行情
+        # ★ 下单张数换算需当前价（名义 = qty×face×price）。信号自带成交价优先，
+        #   否则按信号所属交易所取公开行情（此前固定拉 Gate，币安代币化股票在 Gate
+        #   无对应合约 → 开仓直接失败）。
         price = getattr(sig, "_price", None)
         if not price or price <= 0:
-            from api.services.prices import fetch_futures_price
-
-            price = await fetch_futures_price(sig.symbol)
+            try:
+                price = await self._market_price(sig.exchange, sig.symbol)
+            except ValidationError as exc:
+                return await self._fail_persist(bot, sig, "price", exc.message)
         sizer = PositionSizer(contract)
+        # ★ 杠杆三模式：跟随交易员 / 固定 / 该币种最大（服务层解析）
+        leverage = await self._resolve_leverage(bot, sig, api_row)
         try:
             intent = sizer.compute(
-                amount_mode=bot.amount_mode,
+                amount_mode="percent" if bot.amount_mode == "position_ratio" else bot.amount_mode,
                 fixed_amount_usdt=self._effective_fixed_amount(bot, sig),
                 percent=self._effective_percent(bot, sig),
                 account_free_usdt=balance,
-                leverage=bot.leverage,
+                leverage=leverage,
                 price=price,
             )
         except InsufficientBalance as exc:
@@ -347,16 +427,20 @@ class CopyEngine:
             return await self._fail_persist(bot, sig, "risk", f"{risk_res.rule}: {risk_res.reason}", latency=risk_res.latency_ms)
 
         side = "buy" if sig.side == "long" else "sell"
-        pending = await self._reserve_order(bot, sig, intent.qty, intent.margin_usdt)
+        pending = await self._reserve_order(bot, sig, intent.qty, intent.margin_usdt, leverage)
         exec_res = await self._execute_order(
             bot=bot, sig=sig, side=side, qty=intent.qty,
-            leverage=bot.leverage, margin_mode=bot.margin_mode, reduce_only=False,
-            api_key=api_row.api_key, api_secret=api_secret,
+            leverage=leverage, margin_mode=bot.margin_mode, reduce_only=False,
+            api_key=getattr(api_row, "api_key", "") or "", api_secret=api_secret,
+            passphrase=getattr(api_row, "api_passphrase", "") or "",
         )
-        return await self._finalize(bot, sig, intent.qty, intent.margin_usdt, exec_res, api_row, order=pending)
+        return await self._finalize(
+            bot, sig, intent.qty, intent.margin_usdt, exec_res, api_row,
+            order=pending, leverage=leverage,
+        )
 
     # ── REDUCE：按比例减仓 ──
-    async def _exec_reduce(self, bot: CopyBot, sig: SourceSignal, api_row, api_secret: str) -> CopyOrder:
+    async def _exec_reduce(self, bot: CopyBot, sig: SourceSignal, api_row, api_secret: str) -> CopyOrder | None:
         pos = await self._current_position(bot, api_row, api_secret, sig.symbol)
         if pos is None or pos["qty"] <= 0:
             return await self._fail_persist(
@@ -367,15 +451,34 @@ class CopyEngine:
             ratio = float(ratio) if ratio is not None else 0.5
         except (TypeError, ValueError):
             ratio = 0.5
+        if ratio <= 0:
+            logger.info("reduce 比例为 0，跳过: bot=%s %s", bot.id, sig.symbol)
+            return None
         reduce_qty = pos["qty"] * max(0.0, min(ratio, 1.0))
+        # ★ 数量精度/最小下单量：减仓量此前直接按比例相乘（如 3.7 张），
+        #   Gate 合约只接受整数张会被交易所拒单；低于 min_size 时按剩余全平处理。
+        contract = await self._get_contract(sig.exchange, sig.symbol)
+        if contract is not None:
+            step = Decimal(1).scaleb(-int(contract.size_precision))
+            reduce_qty = float(Decimal(str(reduce_qty)).quantize(step, rounding=ROUND_FLOOR))
+            if 0 < reduce_qty < contract.min_size:
+                reduce_qty = min(float(contract.min_size), float(pos["qty"]))
+        reduce_qty = min(reduce_qty, float(pos["qty"]))
+        if reduce_qty <= 0:
+            logger.info("reduce 数量不足最小步长，跳过: bot=%s %s ratio=%s", bot.id, sig.symbol, ratio)
+            return None
         side = self._closing_side(pos, sig)
-        pending = await self._reserve_order(bot, sig, reduce_qty, 0.0)
+        leverage = await self._resolve_leverage(bot, sig, api_row)
+        pending = await self._reserve_order(bot, sig, reduce_qty, 0.0, leverage)
         exec_res = await self._execute_order(
             bot=bot, sig=sig, side=side, qty=reduce_qty,
-            leverage=bot.leverage, margin_mode=bot.margin_mode, reduce_only=True,
-            api_key=api_row.api_key, api_secret=api_secret,
+            leverage=leverage, margin_mode=bot.margin_mode, reduce_only=True,
+            api_key=getattr(api_row, "api_key", "") or "", api_secret=api_secret,
+            passphrase=getattr(api_row, "api_passphrase", "") or "",
         )
-        return await self._finalize(bot, sig, reduce_qty, 0.0, exec_res, api_row, order=pending)
+        return await self._finalize(
+            bot, sig, reduce_qty, 0.0, exec_res, api_row, order=pending, leverage=leverage,
+        )
 
     # ── CLOSE：全部平仓 ──
     async def _exec_close(self, bot: CopyBot, sig: SourceSignal, api_row, api_secret: str) -> CopyOrder:
@@ -385,13 +488,17 @@ class CopyEngine:
                 bot, sig, "no_position", f"无持仓可平: {sig.symbol}（带单员平仓时本账户无该仓位，常见于中途开始跟单）"
             )
         side = self._closing_side(pos, sig)
-        pending = await self._reserve_order(bot, sig, pos["qty"], 0.0)
+        leverage = await self._resolve_leverage(bot, sig, api_row)
+        pending = await self._reserve_order(bot, sig, pos["qty"], 0.0, leverage)
         exec_res = await self._execute_order(
             bot=bot, sig=sig, side=side, qty=pos["qty"],
-            leverage=bot.leverage, margin_mode=bot.margin_mode, reduce_only=True,
-            api_key=api_row.api_key, api_secret=api_secret,
+            leverage=leverage, margin_mode=bot.margin_mode, reduce_only=True,
+            api_key=getattr(api_row, "api_key", "") or "", api_secret=api_secret,
+            passphrase=getattr(api_row, "api_passphrase", "") or "",
         )
-        return await self._finalize(bot, sig, pos["qty"], 0.0, exec_res, api_row, order=pending)
+        return await self._finalize(
+            bot, sig, pos["qty"], 0.0, exec_res, api_row, order=pending, leverage=leverage,
+        )
 
     @staticmethod
     def _closing_side(pos: dict, sig: SourceSignal) -> str:
@@ -423,11 +530,22 @@ class CopyEngine:
           下单比例 = bot.percent × leader_percent，镜像带单员组合分配；
         - 批量/WS 信号无占比（None）→ 用 bot.percent（保持原行为）。
         仅对 open 生效；add/reduce/close 走既有持仓路径，不缩放。
+
+        ★ 「按仓位比例」(amount_mode=position_ratio)：不再乘用户自设比例，
+          直接按带单员该仓位占其组合的比例建仓（等价 bot.percent=100）。
         """
         percent = float(bot.percent or 0)
         if sig.action not in ("open", "add"):
             return percent
         leader = getattr(sig, "percent", None)
+        if getattr(bot, "amount_mode", None) == "position_ratio":
+            if leader is None:
+                # 无仓位占比信息（批量/WS 信号）→ 回退用户设置的兜底比例
+                return percent or 10.0
+            try:
+                return round(max(0.0, min(1.0, float(leader))) * 100.0, 6)
+            except (TypeError, ValueError):
+                return percent or 10.0
         if leader is None:
             return percent
         try:
@@ -435,6 +553,35 @@ class CopyEngine:
         except (TypeError, ValueError):
             return percent
         return round(percent * leader, 6)
+
+    async def _resolve_leverage(self, bot, sig, api_row) -> int:
+        """杠杆三模式：fixed=机器人固定杠杆；follow=跟随交易员信号杠杆；max=该币种最大杠杆。"""
+        mode = getattr(bot, "leverage_mode", "fixed") or "fixed"
+        base = max(int(bot.leverage or 1), 1)
+        if mode == "follow":
+            try:
+                lev = int(getattr(sig, "leverage", 0) or 0)
+            except (TypeError, ValueError):
+                lev = 0
+            # 信号默认 leverage=1 表示「未采集到」，不能当成交易员真的用 1 倍
+            return min(max(lev, 1), 125) if lev > 1 else base
+        if mode == "max":
+            if getattr(bot, "paper", False):
+                # 模拟盘不触达交易所，直接使用固定杠杆
+                return base
+            try:
+                adapter = get_adapter(bot.exchange)
+                lev = await adapter.get_max_leverage(
+                    sig.symbol,
+                    getattr(api_row, "api_key", "") or "",
+                    getattr(api_row, "api_secret", "") or "",
+                    getattr(api_row, "api_passphrase", "") or "",
+                )
+                if lev and int(lev) > 0:
+                    return min(int(lev), 125)
+            except Exception as exc:  # noqa: BLE001 取不到最大杠杆时回退固定值
+                logger.warning("获取 %s %s 最大杠杆失败，回退 %sx: %s", bot.exchange, sig.symbol, base, exc)
+        return base
 
     @staticmethod
     def _effective_fixed_amount(bot, sig) -> float | None:
@@ -471,7 +618,9 @@ class CopyEngine:
         await self.db.commit()
         return order
 
-    async def _reserve_order(self, bot, sig, qty: float, margin: float) -> CopyOrder:
+    async def _reserve_order(
+        self, bot, sig, qty: float, margin: float, leverage: int | None = None
+    ) -> CopyOrder:
         """先提交 pending 再触达交易所，进程崩溃后仍可按 client_order_id 对账。"""
         order = CopyOrder(
             bot_id=bot.id,
@@ -480,7 +629,7 @@ class CopyEngine:
             qty=qty,
             filled_qty=0.0,
             client_order_id=self._client_order_id(bot.id, sig.id),
-            leverage=bot.leverage,
+            leverage=leverage or bot.leverage,
             required_margin_usdt=margin,
             status="pending",
         )
@@ -491,16 +640,18 @@ class CopyEngine:
 
     async def _finalize(
         self, bot, sig, qty: float, margin: float, exec_res: ExecResult, api_row,
-        *, order: CopyOrder | None = None,
+        *, order: CopyOrder | None = None, leverage: int | None = None,
     ) -> CopyOrder:
         status = "filled" if exec_res.success else "failed"
         if order is None:
             order = CopyOrder(
                 bot_id=bot.id, signal_id=sig.id, action=sig.action, qty=qty,
-                leverage=bot.leverage, required_margin_usdt=margin,
+                leverage=leverage or bot.leverage, required_margin_usdt=margin,
                 client_order_id=self._client_order_id(bot.id, sig.id),
             )
             self.db.add(order)
+        elif leverage:
+            order.leverage = leverage
         order.status = status
         order.filled_qty = exec_res.filled_qty if exec_res.success else 0.0
         order.avg_price = exec_res.avg_price if exec_res.success and exec_res.avg_price > 0 else None
@@ -515,13 +666,16 @@ class CopyEngine:
             # 多 symbol 持仓的 bot 其他仓位锁定被误清，position_limit 风控严重低估敞口）
             if sig.action in ("open", "add"):
                 bot.virtual_locked_usdt = bot.virtual_locked_usdt + margin
-            await self._sync_position(bot, sig, exec_res)
+            await self._sync_position(bot, sig, exec_res, leverage=leverage)
         await self.db.commit()
         await self.db.refresh(order)
         return order
 
-    async def _sync_position(self, bot: CopyBot, sig: SourceSignal, exec_res: ExecResult) -> None:
+    async def _sync_position(
+        self, bot: CopyBot, sig: SourceSignal, exec_res: ExecResult, *, leverage: int | None = None
+    ) -> None:
         """T3.7 TradeTracker 简化版：更新 PositionSnapshot。"""
+        lev = int(leverage or bot.leverage or 1)
         existing = (
             await self.db.execute(
                 select(PositionSnapshot).where(
@@ -540,18 +694,31 @@ class CopyEngine:
 
         if sig.action == "close":
             if existing:
-                # ★ P1 修复：按该仓位名义价值释放锁定（leverage 换算保证金），不再整 bot 清零
-                released = (existing.notional_usdt or 0.0) / bot.leverage if bot.leverage else 0.0
-                bot.virtual_locked_usdt = max(bot.virtual_locked_usdt - released, 0.0)
-                # ★ 已实现盈亏：平仓价 = 成交均价（模拟盘为真实行情价），按实际持仓方向结算。
-                #   qty 为合约张数，盈亏必须乘合约面值 face（此前漏乘，BTC 虚大 1/face=1 万倍）
+                # ★ 按实际成交量结算：市价单也可能只部分成交（IOC/余额不足），
+                #   旧逻辑无视 filled_qty 直接把整个仓位标记平掉，剩余敞口会失去跟踪。
                 side_sign = 1.0 if (existing.side or "long") == "long" else -1.0
                 close_price = exec_res.avg_price or existing.mark_price
+                cut = min(float(exec_res.filled_qty or 0.0), existing.qty)
+                if cut <= 0:
+                    return
+                released = cut * face * close_price / lev if lev else 0.0
+                bot.virtual_locked_usdt = max(bot.virtual_locked_usdt - released, 0.0)
+                # 已实现盈亏：平仓价 = 成交均价，按实际持仓方向结算（乘合约面值）
                 existing.realized_pnl = (existing.realized_pnl or 0.0) + (
-                    (close_price - (existing.entry_price or close_price)) * existing.qty * face * side_sign
+                    (close_price - (existing.entry_price or close_price)) * cut * face * side_sign
                 )
-                existing.unrealized_pnl = 0.0
-                existing.is_open = False
+                existing.qty = max(existing.qty - cut, 0.0)
+                existing.mark_price = close_price
+                if existing.qty <= 1e-12:
+                    existing.is_open = False
+                    existing.unrealized_pnl = 0.0
+                    existing.notional_usdt = 0.0
+                else:
+                    # 部分成交 → 剩余仓位继续跟踪，不能当作已平
+                    existing.notional_usdt = existing.qty * face * close_price
+                    existing.unrealized_pnl = (
+                        (close_price - (existing.entry_price or close_price)) * existing.qty * face * side_sign
+                    )
             return
         if existing:
             mark = exec_res.avg_price or existing.mark_price
@@ -560,13 +727,13 @@ class CopyEngine:
                 # ★ P1 修复：reduce 误走加仓分支——qty 只减不加，按减掉数量释放对应锁定
                 cut = min(exec_res.filled_qty, existing.qty)
                 # ★ 2026-08-24：释放保证金 = cut × face × mark / leverage（此前漏乘 face）
-                released = cut * face * mark / bot.leverage if bot.leverage else 0.0
+                released = cut * face * mark / lev if lev else 0.0
                 bot.virtual_locked_usdt = max(bot.virtual_locked_usdt - released, 0.0)
                 # ★ 已实现盈亏：减仓部分按减仓价结算（同样乘合约面值）
                 existing.realized_pnl = (existing.realized_pnl or 0.0) + (
                     (mark - (existing.entry_price or mark)) * cut * face * side_sign
                 )
-                existing.qty = max(existing.qty - exec_res.filled_qty, 0.0)
+                existing.qty = max(existing.qty - cut, 0.0)
             else:
                 existing.qty += exec_res.filled_qty
                 if exec_res.avg_price and existing.qty > 0:
@@ -581,7 +748,10 @@ class CopyEngine:
             existing.face_value = face
             # ★ P1 修复：不再写死 0——按 (mark-entry)×qty×face 实时估算未实现盈亏
             if existing.qty <= 1e-12:
+                # 减仓减到 0 等同平仓，必须关闭仓位，否则后续开仓会与幽灵仓位混算
                 existing.unrealized_pnl = 0.0
+                existing.is_open = False
+                existing.notional_usdt = 0.0
             else:
                 entry = existing.entry_price or mark
                 existing.unrealized_pnl = (mark - entry) * existing.qty * face * side_sign
@@ -616,14 +786,44 @@ class CopyEngine:
             _CONTRACT_CACHE[(exchange, symbol)] = contract
             return contract
         # ★ G08 回退兜底：adapter.fetch_contract_spec（成功后进程内缓存）
+        #   币安在生产环境不注册 mock adapter，必须直接走公共 exchangeInfo 取规格，
+        #   否则币安策略会一律「合约规格缺失」无法开仓。
         try:
-            adapter = get_adapter(exchange)
-            spec = await adapter.fetch_contract_spec(symbol)
+            if exchange == "binance":
+                from api.exchange_clients.binance import fetch_contract_spec_binance
+
+                spec = await fetch_contract_spec_binance(symbol)
+            else:
+                adapter = get_adapter(exchange)
+                spec = await adapter.fetch_contract_spec(symbol)
             contract = Contract(exchange=exchange, symbol=symbol, **spec)
             _CONTRACT_CACHE[(exchange, symbol)] = contract
             return contract
         except Exception:
             return None
+
+    async def _market_price(self, exchange: str, symbol: str) -> float:
+        """按交易所取公开最新价（信号缺价时兜底）；取不到抛 ValidationError。"""
+        # Gate：保持旧价格服务为主（同一数据源，历史行为/单测口径一致）
+        if exchange == "gate":
+            try:
+                from api.services.prices import fetch_futures_price
+
+                price = await fetch_futures_price(symbol)
+                if price and price > 0:
+                    return float(price)
+            except Exception:  # noqa: BLE001
+                pass
+        # 交易所感知的公共行情（币安 fapi / Gate v4，均带 5s 快照缓存与代理）
+        try:
+            from api.services.market.prices import get_prices
+
+            got = await get_prices([symbol], exchange=exchange)
+            if got:
+                return float(next(iter(got.values())))
+        except Exception as exc:  # noqa: BLE001 行情服务异常时继续兜底
+            logger.warning("交易所行情取价失败 exchange=%s symbol=%s: %s", exchange, symbol, exc)
+        raise ValidationError(f"无法获取当前行情价: {exchange}:{symbol}")
 
     async def _get_free_balance(self, bot, api_row, api_secret: str) -> float:
         if getattr(bot, "paper", False):
@@ -631,7 +831,9 @@ class CopyEngine:
 
             return await PaperBroker(self.db).get_free_balance(bot.id)
         adapter = get_adapter(bot.exchange)
-        items = await adapter.fetch_balance(api_row.api_key, api_secret)
+        items = await adapter.fetch_balance(
+            api_row.api_key, api_secret, getattr(api_row, "api_passphrase", "") or ""
+        )
         for item in items:
             if item.asset == "USDT":
                 return item.free
@@ -645,23 +847,32 @@ class CopyEngine:
             return await PaperBroker(self.db).get_position(bot.id, symbol)
         adapter = get_adapter(bot.exchange)
         key = getattr(api_row, "api_key", None) or ""
-        pos = await adapter.get_position(symbol, key, api_secret)
+        pos = await adapter.get_position(
+            symbol, key, api_secret, getattr(api_row, "api_passphrase", "") or ""
+        )
         if pos is not None and "qty" not in pos and "size" in pos:
             pos["qty"] = abs(float(pos["size"]))
         return pos
 
     async def _execute_order(
         self, *, bot, sig, side: str, qty: float, leverage: int, margin_mode: str, reduce_only: bool,
-        api_key: str = "", api_secret: str = "",
+        api_key: str = "", api_secret: str = "", passphrase: str = "",
     ) -> ExecResult:
         """★ M6 T6.2：paper bot 走 PaperBroker 模拟撮合，否则真实交易所。"""
         if getattr(bot, "paper", False):
             from api.services.paperbroker.service import PaperBroker
 
+            signal_price = getattr(sig, "_price", None)
+            limit_price = None
+            if signal_price and signal_price > 0:
+                # 与实盘 OrderRouter 完全一致的保护价（买上浮 / 卖下浮）
+                factor = 1 + (self.router.slippage_bps / 10_000) * (1 if side == "buy" else -1)
+                limit_price = round(signal_price * factor, 12)
             return await PaperBroker(self.db).execute(
                 bot=bot, symbol=sig.symbol, side=side, qty=qty,
                 leverage=leverage, margin_mode=margin_mode,
-                reduce_only=reduce_only, signal_price=getattr(sig, "_price", None),
+                reduce_only=reduce_only, signal_price=signal_price,
+                limit_price=limit_price,
             )
         client_order_id = self._client_order_id(bot.id, sig.id)
         if not self._claim_live_execution(client_order_id):
@@ -681,6 +892,7 @@ class CopyEngine:
             api_key=api_key,
             api_secret=api_secret,
             client_order_id=client_order_id,
+            passphrase=passphrase,
         )
 
     @staticmethod

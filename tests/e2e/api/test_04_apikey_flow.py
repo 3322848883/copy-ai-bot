@@ -23,17 +23,17 @@ async def test_db_prep_apikeys(save):
 
 
 def test_list_apikeys_no_secret(api):
-    """列表只返回 {id, exchange}，绝不泄露密钥字段。"""
+    """列表只返回元数据（id/exchange/绑定时间），绝不泄露密钥字段。"""
     state = load_state()
     resp = api.request("GET", "/v1/apikeys", token=state["userA_token"])
     assert resp.status_code == 200
     items = resp.json()["items"]
     gate = [i for i in items if i["exchange"] == "gate"]
     assert gate, "列表应含 gate key"
-    assert set(gate[0].keys()) == {"id", "exchange"}, f"不应泄露密钥字段: {gate[0]}"
-    # 全部字段白名单
+    allowed = {"id", "exchange", "bound_at", "last_checked_at"}
     for item in items:
-        assert set(item.keys()) == {"id", "exchange"}
+        assert set(item.keys()) <= allowed, f"不应泄露密钥字段: {item}"
+        assert "api_key" not in item and "api_secret" not in item and "ciphertext" not in item
 
 
 def test_bind_fake_key_rejected(api):
