@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, tokenStore } from "@/lib/api";
 import { BrandMark, BrandName } from "@/components/Brand";
+import ThemeToggle from "@/components/ThemeToggle";
 import { useWsChannel } from "@/components/WsProvider";
 
 type Notif = { id: number; type: string; title: string; body: string | null; is_read: boolean; created_at?: string | null };
@@ -98,7 +99,7 @@ export default function Nav() {
         position: "sticky",
         top: 0,
         zIndex: 100,
-        background: "rgba(7,14,26,0.8)",
+        background: "rgba(11,10,8,0.84)",
         backdropFilter: "blur(12px)",
         borderBottom: "1px solid var(--rule)",
       }}
@@ -110,30 +111,33 @@ export default function Nav() {
           <BrandName />
         </Link>
 
-        <div style={{ display: "flex", gap: 2, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end", minWidth: 0 }}>
+        <div className="nav-links" style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end", minWidth: 0 }}>
           {links.map((l) => (
             <Link
               key={l.href}
               href={l.href}
               style={{
-                padding: "7px 10px",
-                borderRadius: 6,
-                fontSize: 12.5,
+                padding: "8px 0 6px",
+                borderRadius: 0,
+                fontSize: 12,
+                letterSpacing: "0.02em",
                 textDecoration: "none",
                 whiteSpace: "nowrap",
-                color: pathname === l.href || pathname?.startsWith(l.href + "/") ? "var(--accent)" : "var(--muted)",
-                background: pathname === l.href ? "var(--accent-soft)" : "transparent",
+                color: pathname === l.href || pathname?.startsWith(l.href + "/") ? "var(--fg)" : "var(--muted)",
+                borderBottom: pathname === l.href || pathname?.startsWith(l.href + "/") ? "1px solid var(--accent)" : "1px solid transparent",
                 position: "relative",
               }}
             >
               {l.label}
               {l.badge && (
-                <span style={{ position: "absolute", top: 2, right: 2, fontSize: 9, color: "var(--warning)", background: "rgba(234,179,8,.15)", padding: "1px 5px", borderRadius: 8 }}>
+                <span style={{ position: "absolute", top: 2, right: 2, fontSize: 9, color: "var(--warning)", background: "rgba(232,180,90,.12)", padding: "1px 4px", borderRadius: 0 }}>
                   {l.badge}
                 </span>
               )}
             </Link>
           ))}
+
+          <ThemeToggle />
 
           {/* 通知铃铛 */}
           {loggedIn && (
@@ -141,7 +145,7 @@ export default function Nav() {
               <button
                 onClick={() => setBellOpen((o) => !o)}
                 style={{
-                  width: 34, height: 34, borderRadius: 8, border: "1px solid var(--rule)", background: "transparent",
+                  width: 30, height: 30, borderRadius: 0, border: "1px solid var(--rule)", background: "transparent",
                   color: "var(--muted)", cursor: "pointer", display: "grid", placeItems: "center", position: "relative", fontSize: 15,
                 }}
                 aria-label="通知"
@@ -158,7 +162,7 @@ export default function Nav() {
                   <div style={{ position: "fixed", inset: 0, zIndex: 9 }} onClick={() => setBellOpen(false)} />
                   <div
                     style={{
-                      position: "absolute", right: 0, top: 40, width: 300, zIndex: 10, borderRadius: 10,
+                      position: "absolute", right: 0, top: 40, width: 300, zIndex: 10, borderRadius: 0,
                       background: "var(--surface-overlay)", border: "1px solid var(--rule)", boxShadow: "0 16px 48px rgba(0,0,0,0.45)",
                       padding: 16, display: "flex", flexDirection: "column", gap: 12,
                     }}
@@ -232,14 +236,14 @@ export default function Nav() {
             <Link
               href="/account"
               style={{
-                marginLeft: 6, display: "flex", alignItems: "center", gap: 8, padding: "4px 12px 4px 4px",
-                border: "1px solid var(--rule)", borderRadius: 999, textDecoration: "none", whiteSpace: "nowrap",
+                marginLeft: 6, display: "flex", alignItems: "center", gap: 8, padding: "3px 10px 3px 3px",
+                border: "1px solid var(--rule)", borderRadius: 0, textDecoration: "none", whiteSpace: "nowrap",
               }}
             >
               <span
                 style={{
-                  width: 24, height: 24, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 10, fontWeight: 700,
-                  color: "#fff", background: "linear-gradient(135deg, var(--accent), #009a7a)",
+                  width: 24, height: 24, borderRadius: 0, display: "grid", placeItems: "center", fontSize: 10, fontWeight: 700,
+                  color: "#170a05", background: "var(--accent)",
                 }}
               >
                 U
@@ -247,7 +251,7 @@ export default function Nav() {
               <span style={{ fontSize: 12, color: "var(--muted)" }}>我的账户</span>
             </Link>
           ) : (
-            <Link href="/login" style={{ marginLeft: 6, padding: "7px 16px", fontSize: 12.5, color: "#06281f", background: "var(--accent)", borderRadius: 6, textDecoration: "none", whiteSpace: "nowrap", fontWeight: 600 }}>
+            <Link href="/login" style={{ marginLeft: 6, padding: "7px 16px", fontSize: 12.5, color: "#170a05", background: "var(--accent)", borderRadius: 0, textDecoration: "none", whiteSpace: "nowrap", fontWeight: 600 }}>
               登录
             </Link>
           )}

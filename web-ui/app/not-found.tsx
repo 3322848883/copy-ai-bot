@@ -9,7 +9,7 @@ export default function NotFound() {
         你访问的页面不存在或已被移动。<br />Alpha 引擎仍在运转，回到主线继续。
       </p>
       <div style={{ display: "flex", gap: 12, marginTop: 24 }}>
-        <Link href="/" style={{ padding: "10px 24px", fontSize: 13, fontWeight: 600, background: "var(--accent)", color: "#06281f", borderRadius: 8, textDecoration: "none" }}>
+        <Link href="/" style={{ padding: "10px 24px", fontSize: 13, fontWeight: 600, background: "var(--accent)", color: "#170a05", borderRadius: 8, textDecoration: "none" }}>
           返回首页
         </Link>
         <Link href="/strategies" style={{ padding: "10px 24px", fontSize: 13, border: "1px solid var(--rule)", color: "var(--muted)", borderRadius: 8, textDecoration: "none" }}>

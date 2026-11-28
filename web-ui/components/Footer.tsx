@@ -43,7 +43,7 @@ export default function Footer() {
   const tgHref = tg ? (tg.startsWith("http") ? tg : `https://t.me/${tg.replace(/^@/, "")}`) : "";
 
   return (
-    <footer style={{ borderTop: "1px solid var(--rule)", marginTop: 64, background: "rgba(7,14,26,0.6)" }}>
+    <footer style={{ borderTop: "1px solid var(--rule)", marginTop: 72, background: "rgba(11,10,8,0.55)" }}>
       <div style={{ maxWidth: 1240, margin: "0 auto", padding: "40px 24px 24px" }}>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 40, justifyContent: "space-between" }}>
           <div style={{ maxWidth: 360 }}>
@@ -59,9 +59,9 @@ export default function Footer() {
           </div>
           {COLS.map((c) => (
             <div key={c.title}>
-              <div style={{ fontSize: 11, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 12 }}>{c.title}</div>
+              <div style={{ fontSize: 9, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.18em", marginBottom: 12, fontFamily: "var(--font-geist-mono), monospace" }}>{c.title}</div>
               {c.links.map((l) => (
-                <Link key={l.href + l.label} href={l.href} style={{ display: "block", fontSize: 12.5, color: "var(--muted)", textDecoration: "none", marginBottom: 8 }}>
+                <Link key={l.href + l.label} href={l.href} style={{ display: "block", fontSize: 11.5, color: "var(--muted)", textDecoration: "none", marginBottom: 8 }}>
                   {l.label}
                 </Link>
               ))}
@@ -69,7 +69,7 @@ export default function Footer() {
           ))}
           {(cfg.support.email || tg) && (
             <div>
-              <div style={{ fontSize: 11, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 12 }}>客服</div>
+              <div style={{ fontSize: 9, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.18em", marginBottom: 12, fontFamily: "var(--font-geist-mono), monospace" }}>客服</div>
               {cfg.support.email && (
                 <a href={`mailto:${cfg.support.email}`} style={{ display: "block", fontSize: 12.5, color: "var(--muted)", textDecoration: "none", marginBottom: 8 }}>
                   {cfg.support.email}

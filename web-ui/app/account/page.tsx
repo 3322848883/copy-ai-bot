@@ -96,8 +96,12 @@ export default function AccountPage() {
       .then(setSub)
       .catch(() => setSub(null));
     // ★ 以后端为准校准身份/绑定状态（localStorage 可能过期：其他设备绑定、后台复核状态变更）
-    apiFetch<{ exchange: string | null; identity_type: string; exchange_invite_bound: boolean; exchange_invite_code: string | null; exchange_invite_status: string | null }>("/v1/identity/me", {}, tokenStore.access)
+    apiFetch<{ email: string | null; exchange: string | null; identity_type: string; exchange_invite_bound: boolean; exchange_invite_code: string | null; exchange_invite_status: string | null }>("/v1/identity/me", {}, tokenStore.access)
       .then((me) => {
+        if (me.email) {
+          setEmail(me.email);
+          localStorage.setItem("ss_email", me.email);
+        }
         if (me.exchange) {
           setExchange(me.exchange);
           localStorage.setItem("ss_exchange", me.exchange);
@@ -240,14 +244,6 @@ export default function AccountPage() {
     }
   }
 
-  const subBadge = sub?.exempt
-    ? <span className="badge badge-ok">合作豁免 · 免订阅</span>
-    : sub?.active
-      ? sub.plan_id === "trial_5u"
-        ? <span className="badge badge-ok">试用版</span>
-        : <span className="badge badge-ok">正式版</span>
-      : <span className="badge badge-warn">未开通</span>;
-
   // ★ 跟单接入引导状态
   const totalBind = apiKeys.length;
   const NEXT_SOURCE =
@@ -277,24 +273,15 @@ export default function AccountPage() {
           </div>
         </div>
 
-        {msg && <div style={{ background: "rgba(22,163,74,0.1)", border: "1px solid rgba(22,163,74,0.4)", color: "#4ade80", borderRadius: 6, padding: "10px 14px", fontSize: 13, marginBottom: 16 }}>{msg}</div>}
+        {msg && <div style={{ borderLeft: "2px solid var(--success)", padding: "8px 0 8px 14px", fontSize: 12.5, color: "var(--success)", marginBottom: 18 }}>{msg}</div>}
         {err && <div className="error-box">{err}</div>}
 
         {/* 侧栏 + 主内容 */}
-        <div style={{ display: "grid", gridTemplateColumns: "220px 1fr", gap: 24, alignItems: "start" }}>
-          <aside style={{ display: "flex", flexDirection: "column", gap: 2, position: "sticky", top: 80 }}>
-            {TABS.map(([key, label]) => (
-              <button
-                key={key}
-                onClick={() => setTab(key)}
-                style={{
-                  display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 4,
-                  textAlign: "left", cursor: "pointer", fontSize: 14, border: "none", borderLeft: "2px solid transparent",
-                  color: tab === key ? "var(--accent)" : "var(--muted)",
-                  background: tab === key ? "rgba(0,212,170,0.12)" : "transparent",
-                  borderLeftColor: tab === key ? "var(--accent)" : "transparent",
-                }}
-              >
+        <div className="acct-shell">
+          <aside className="acct-nav">
+            {TABS.map(([key, label], i) => (
+              <button key={key} data-active={tab === key} onClick={() => setTab(key)}>
+                <em>{String(i + 1).padStart(2, "0")}</em>
                 {label}
               </button>
             ))}
@@ -317,16 +304,13 @@ export default function AccountPage() {
                   </div>
 
                   {/* 步骤 ① 绑定 API Key（任意所 · 不限数量） */}
-                  <div style={{ display: "flex", gap: 14, alignItems: "center", padding: "14px 0", borderTop: "1px solid var(--rule)" }}>
-                    <span style={{ width: 26, height: 26, borderRadius: "50%", flexShrink: 0, display: "grid", placeItems: "center", fontSize: 11, fontWeight: 700,
-                      border: totalBind > 0 ? "2px solid var(--success)" : "2px solid var(--accent)", background: totalBind > 0 ? "rgba(22,163,74,0.15)" : "rgba(0,212,170,0.12)",
-                      color: totalBind > 0 ? "var(--success)" : "var(--accent)" }}>
-                      {totalBind > 0 ? "✓" : "1"}
+                  <div className="acct-step" data-active={totalBind === 0} data-done={totalBind > 0}>
+                    <span className="acct-step-no">
+                      {totalBind > 0 ? "✓" : "01"}
                     </span>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600, fontSize: 14 }}>
+                      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, fontWeight: 600, fontSize: 14 }}>
                         绑定交易所 API Key
-                        <span className="badge badge-muted" style={{ fontSize: 10 }}>Step 1</span>
                         {totalBind > 0 ? boundLabels().map((l) => (
                           <span key={l} className="badge badge-ok" style={{ fontSize: 10 }}>{l}</span>
                         )) : <span className="badge badge-warn" style={{ fontSize: 10 }}>未绑定 · 任意交易所均可</span>}
@@ -341,15 +325,11 @@ export default function AccountPage() {
                   </div>
 
                   {/* 步骤 ② 前往策略广场开启跟单 */}
-                  <div style={{ display: "flex", gap: 14, alignItems: "center", padding: "14px 0", borderTop: "1px solid var(--rule)" }}>
-                    <span style={{ width: 26, height: 26, borderRadius: "50%", flexShrink: 0, display: "grid", placeItems: "center", fontSize: 11, fontWeight: 700,
-                      border: "2px solid var(--accent)", background: "rgba(0,212,170,0.12)", color: "var(--accent)" }}>
-                      2
-                    </span>
+                  <div className="acct-step" data-active={totalBind > 0}>
+                    <span className="acct-step-no">02</span>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600, fontSize: 14 }}>
+                      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, fontWeight: 600, fontSize: 14 }}>
                         前往策略广场开启跟单
-                        <span className="badge badge-muted" style={{ fontSize: 10 }}>Step 2</span>
                       </div>
                       <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
                         挑选带单员一键跟单（跨所，无需与信号源同所），机器人运行状态在「我的跟单」查看。
@@ -361,8 +341,8 @@ export default function AccountPage() {
                     </div>
                   </div>
 
-                  <div style={{ marginTop: 10, padding: 12, borderRadius: 6, border: "1px solid rgba(239,68,68,0.25)", background: "rgba(239,68,68,0.05)", fontSize: 12, color: "var(--danger)", lineHeight: 1.6 }}>
-                    ⚠ 安全要求：仅授权「读取 + 合约交易」，<strong>严禁绑定带提现权限的 Key</strong>，密钥将以 AES-256-GCM 加密存储。
+                  <div className="note danger" style={{ marginTop: 14 }}>
+                    <strong>安全要求</strong>：仅授权「读取 + 合约交易」，严禁绑定带提现权限的 Key，密钥将以 AES-256-GCM 加密存储。
                   </div>
                 </div>
 
@@ -371,34 +351,38 @@ export default function AccountPage() {
                   <div className="panel-title"><span className="sec-dot"></span>账户概览</div>
                   <span className="panel-sub">/v1/subscriptions/me</span>
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 16 }}>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                    <span style={{ fontSize: 12, color: "var(--muted)" }}>邮箱</span>
-                    <span style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 14 }}>{email || "—"}</span>
+                <div className="acct-spec">
+                  <div>
+                    <span>Email · 邮箱</span>
+                    <b>{email || "—"}</b>
                   </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                    <span style={{ fontSize: 12, color: "var(--muted)" }}>所属所</span>
-                    <span style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 14 }}>{exchange ? EXCHANGE_LABEL[exchange] || exchange : "—"}</span>
+                  <div>
+                    <span>Exchange · 所属所</span>
+                    <b>{exchange ? EXCHANGE_LABEL[exchange] || exchange : "—"}</b>
                   </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                    <span style={{ fontSize: 12, color: "var(--muted)" }}>交易所邀请码</span>
-                    <span style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 14, color: exchangeInviteStatus === "approved" ? "var(--accent)" : "var(--fg)" }}>
+                  <div>
+                    <span>Invite · 交易所邀请码</span>
+                    <b style={{ color: exchangeInviteStatus === "approved" ? "var(--accent)" : "var(--fg)" }}>
                       {!exchangeInvite ? "未绑定"
                         : exchangeInviteStatus === "approved" ? `${exchangeInvite}（已生效）`
                         : exchangeInviteStatus === "pending" ? `${exchangeInvite}（待复核）`
                         : exchangeInviteStatus === "rejected" ? `${exchangeInvite}（已驳回）`
                         : exchangeInvite}
-                    </span>
+                    </b>
                   </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                    <span style={{ fontSize: 12, color: "var(--muted)" }}>订阅状态</span>
-                    <span>{subBadge}</span>
+                  <div>
+                    <span>Subscription · 订阅状态</span>
+                    <b style={{ color: sub?.active || sub?.exempt ? "var(--success)" : "var(--warning)" }}>
+                      {sub?.exempt ? "合作豁免 · 免订阅" : sub?.active ? (sub.plan_id === "trial_5u" ? "试用版" : "正式版") : "未开通"}
+                    </b>
                   </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                    <span style={{ fontSize: 12, color: "var(--muted)" }}>身份类型</span>
-                    <span style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 14 }}>
-                      {identityType || "normal"}
-                    </span>
+                  <div>
+                    <span>Identity · 身份类型</span>
+                    <b>{identityType || "normal"}</b>
+                  </div>
+                  <div>
+                    <span>API Keys · 已绑定数据源</span>
+                    <b>{totalBind} <em style={{ fontStyle: "normal", fontSize: 9, color: "var(--tertiary)" }}>个</em></b>
                   </div>
                 </div>
               </div>
@@ -413,79 +397,51 @@ export default function AccountPage() {
                   <span className="panel-sub">仅授权读取与合约交易 · 拒绝提现权限</span>
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16 }}>
+                <div className="key-list">
                   {apiKeys.map((k) => (
-                    <div key={k.id} style={{ background: "#070e1a", border: "1px solid var(--rule)", borderRadius: 10, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <span style={{ fontFamily: "var(--font-geist-mono), monospace", fontWeight: 600, fontSize: 14 }}>
-                          {EXCHANGE_LABEL[k.exchange] || k.exchange} · USDT 合约{k.label ? ` · ${k.label}` : ""}
-                        </span>
-                        <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--muted)" }}>
-                          <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--success)", boxShadow: "0 0 8px var(--success)" }} />
-                          已绑定
-                        </span>
+                    <div key={k.id} className="key-row">
+                      <div style={{ minWidth: 0 }}>
+                        <b>{EXCHANGE_LABEL[k.exchange] || k.exchange} · USDT 合约</b>
+                        <small>{k.label || "主账户"} · 已绑定</small>
                       </div>
-                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-                        <span style={{ color: "var(--muted)" }}>权限</span>
-                        <span style={{ fontFamily: "var(--font-geist-mono), monospace" }}>读取 / 合约交易</span>
+                      <div className="k-perm">
+                        <small>Permission</small>
+                        <span>读取 / 合约交易</span>
                       </div>
-                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-                        <span style={{ color: "var(--muted)" }}>绑定时间</span>
-                        <span style={{ fontFamily: "var(--font-geist-mono), monospace" }}>{fmtTime(k.bound_at)}</span>
+                      <div>
+                        <small>Bound · 绑定时间</small>
+                        <span>{fmtTime(k.bound_at)}</span>
                       </div>
-                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-                        <span style={{ color: "var(--muted)" }}>最近校验</span>
-                        <span style={{ fontFamily: "var(--font-geist-mono), monospace" }}>{fmtTime(k.last_checked_at)}</span>
+                      <div className="k-check">
+                        <small>Checked · 最近校验</small>
+                        <span>{fmtTime(k.last_checked_at)}</span>
                       </div>
-                      <div style={{ display: "flex", gap: 8 }}>
-                        <button
-                          className="btn btn-secondary"
-                          style={{ flex: 1, padding: "6px 12px", fontSize: 12, height: 32, color: "var(--danger)", borderColor: "rgba(239,68,68,0.4)" }}
-                          disabled={unbinding === String(k.id)}
-                          onClick={() => onUnbindApi(k.id, `${EXCHANGE_LABEL[k.exchange] || k.exchange}${k.label ? `·${k.label}` : ""}`)}
-                        >
-                          {unbinding === String(k.id) ? "解绑中…" : "解绑"}
-                        </button>
-                      </div>
+                      <button
+                        className="btn btn-secondary"
+                        style={{ padding: "5px 12px", fontSize: 11.5, color: "var(--danger)", borderColor: "rgba(255,106,77,0.4)" }}
+                        disabled={unbinding === String(k.id)}
+                        onClick={() => onUnbindApi(k.id, `${EXCHANGE_LABEL[k.exchange] || k.exchange}${k.label ? `·${k.label}` : ""}`)}
+                      >
+                        {unbinding === String(k.id) ? "解绑中…" : "解绑"}
+                      </button>
                     </div>
                   ))}
 
-                  {/* 虚线"绑定其他交易所 API"卡 */}
-                  <div
-                    style={{
-                      border: "1px dashed var(--rule)", borderRadius: 10, padding: 24, display: "flex", flexDirection: "column",
-                      alignItems: "center", justifyContent: "center", gap: 12, minHeight: 180, background: "transparent",
-                    }}
-                  >
-                    <div style={{ width: 44, height: 44, borderRadius: "50%", border: "1px dashed var(--tertiary)", display: "grid", placeItems: "center", color: "var(--tertiary)", fontSize: 18 }}>
-                      ＋
-                    </div>
-                    <div style={{ color: "var(--muted)", fontSize: 12, textAlign: "center" }}>
-                      绑定其他交易所 API（Binance/OKX/Bybit/Bitget）
-                    </div>
-                    <button className="btn btn-primary" style={{ padding: "6px 16px", fontSize: 12, height: 32 }} onClick={() => openBind(NEXT_SOURCE)}>
-                      绑定 API
-                    </button>
-                  </div>
+                  <button type="button" className="key-add" onClick={() => openBind(NEXT_SOURCE)}>
+                    ＋ 绑定其他交易所 API · Binance / OKX / Bybit / Bitget
+                  </button>
                 </div>
 
                 {apiKeys.length === 0 ? (
-                  <div style={{ marginTop: 16, padding: 20, borderRadius: 8, border: "1px dashed rgba(0,212,170,0.4)", background: "rgba(0,212,170,0.04)", display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-                    <div style={{ fontSize: 30, lineHeight: 1 }}>🔑</div>
-                    <div style={{ flex: 1, minWidth: 220 }}>
-                      <div style={{ fontWeight: 600, fontSize: 14 }}>你还没有绑定任何 API Key</div>
-                      <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2, lineHeight: 1.6 }}>
-                        绑定交易所 API Key 后即可在「策略广场」跨所跟单任意信号源。支持 Gate / Binance / OKX / Bybit / Bitget，
-                        数量不限，可绑定任意一个或多个交易所。
-                      </div>
+                  <div className="note" style={{ marginTop: 16 }}>
+                    <strong style={{ color: "var(--fg)" }}>你还没有绑定任何 API Key</strong>
+                    <div style={{ marginTop: 4 }}>
+                      绑定后即可在「策略广场」跨所跟单任意信号源。支持 Gate / Binance / OKX / Bybit / Bitget，数量不限，可绑定任意一个或多个交易所。
                     </div>
-                    <button className="btn btn-primary" style={{ padding: "8px 18px", fontSize: 13 }} onClick={() => openBind(NEXT_SOURCE)}>
-                      立即绑定 API Key
-                    </button>
                   </div>
                 ) : (
-                  <div style={{ fontSize: 12, color: "var(--tertiary)", marginTop: 12 }}>
-                    已绑定 {totalBind} 个 API Key，数量不限，可继续通过上方「绑定 API」添加更多交易所。
+                  <div style={{ fontSize: 10.5, color: "var(--tertiary)", marginTop: 12, fontFamily: "var(--font-geist-mono), monospace", letterSpacing: "0.06em" }}>
+                    已绑定 {totalBind} 个 API Key · 可继续添加更多交易所
                   </div>
                 )}
               </div>
@@ -500,15 +456,19 @@ export default function AccountPage() {
                     <span className="panel-sub">{fundingLoading ? "加载中…" : `${payments.length} 条`}</span>
                   </div>
                   {payments.length === 0 ? (
-                    <div style={{ fontSize: 12, color: "var(--muted)" }}>暂无支付记录</div>
-                  ) : payments.map((p) => (
-                    <div key={p.order_id} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, padding: "8px 0", borderBottom: "1px solid var(--rule)" }}>
-                      <span>#{p.order_id} · {p.plan_id}</span>
-                      <span>{p.amount_usdt} USDT · {p.network.toUpperCase()}</span>
-                      <span className="badge badge-muted">{p.status}</span>
-                      <span style={{ color: "var(--muted)" }}>{fmtTime(p.created_at)}</span>
+                    <div style={{ fontSize: 11.5, color: "var(--muted)" }}>暂无支付记录</div>
+                  ) : (
+                    <div className="key-list" style={{ marginTop: -1 }}>
+                      {payments.map((p) => (
+                        <div key={p.order_id} className="ledger-row">
+                          <span>#{p.order_id} · {p.plan_id}</span>
+                          <span className="n">{p.amount_usdt} USDT · {p.network.toUpperCase()}</span>
+                          <span className="n" style={{ fontSize: 9.5, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--tertiary)" }}>{p.status}</span>
+                          <span className="t">{fmtTime(p.created_at)}</span>
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  )}
                 </div>
                 <div className="panel">
                   <div className="panel-hdr">
@@ -516,15 +476,19 @@ export default function AccountPage() {
                     <span className="panel-sub">{rewards.length} 条</span>
                   </div>
                   {rewards.length === 0 ? (
-                    <div style={{ fontSize: 12, color: "var(--muted)" }}>暂无奖励记录</div>
-                  ) : rewards.map((r) => (
-                    <div key={r.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, padding: "8px 0", borderBottom: "1px solid var(--rule)" }}>
-                      <span>#{r.id} 邀请奖励</span>
-                      <span style={{ color: "var(--success)" }}>+{r.amount_usdt} USDT</span>
-                      <span className="badge badge-muted">{r.status}</span>
-                      <span style={{ color: "var(--muted)" }}>{fmtTime(r.created_at)}</span>
+                    <div style={{ fontSize: 11.5, color: "var(--muted)" }}>暂无奖励记录</div>
+                  ) : (
+                    <div className="key-list" style={{ marginTop: -1 }}>
+                      {rewards.map((r) => (
+                        <div key={r.id} className="ledger-row">
+                          <span>#{r.id} 邀请奖励</span>
+                          <span className="n" style={{ color: "var(--success)" }}>+{r.amount_usdt} USDT</span>
+                          <span className="n" style={{ fontSize: 9.5, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--tertiary)" }}>{r.status}</span>
+                          <span className="t">{fmtTime(r.created_at)}</span>
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  )}
                 </div>
                 <div className="panel">
                   <div className="panel-hdr">
@@ -532,15 +496,19 @@ export default function AccountPage() {
                     <span className="panel-sub">{withdrawals.length} 条</span>
                   </div>
                   {withdrawals.length === 0 ? (
-                    <div style={{ fontSize: 12, color: "var(--muted)" }}>暂无提现记录</div>
-                  ) : withdrawals.map((w) => (
-                    <div key={w.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, padding: "8px 0", borderBottom: "1px solid var(--rule)" }}>
-                      <span>#{w.id} · {w.network.toUpperCase()}</span>
-                      <span>{w.amount_usdt} USDT（手续费 {w.fee_usdt}）</span>
-                      <span className="badge badge-muted">{w.status}</span>
-                      <span style={{ color: "var(--muted)" }}>{fmtTime(w.created_at)}</span>
+                    <div style={{ fontSize: 11.5, color: "var(--muted)" }}>暂无提现记录</div>
+                  ) : (
+                    <div className="key-list" style={{ marginTop: -1 }}>
+                      {withdrawals.map((w) => (
+                        <div key={w.id} className="ledger-row">
+                          <span>#{w.id} · {w.network.toUpperCase()}</span>
+                          <span className="n">{w.amount_usdt} USDT<span style={{ color: "var(--tertiary)", fontSize: 10 }}>（手续费 {w.fee_usdt}）</span></span>
+                          <span className="n" style={{ fontSize: 9.5, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--tertiary)" }}>{w.status}</span>
+                          <span className="t">{fmtTime(w.created_at)}</span>
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  )}
                 </div>
                 <div style={{ fontSize: 11, color: "var(--tertiary)" }}>
                   交易所资金费流水请在「我的跟单 → 展开机器人 → 资金费流水」查看。
@@ -578,8 +546,8 @@ export default function AccountPage() {
                     </div>
                     <button className="btn btn-primary" type="submit" disabled={loading || !exchange}>确认</button>
                   </form>
-                  <div style={{ marginTop: 16, padding: 12, borderRadius: 4, background: "rgba(0,212,170,0.05)", border: "1px solid rgba(0,212,170,0.25)", fontSize: 12, color: "var(--accent)" }}>
-                    ℹ 切换所属交易所需重新绑定该所 API 与交易所邀请码，已有机器人不受影响。
+                  <div className="note" style={{ marginTop: 16 }}>
+                    切换所属交易所需重新绑定该所 API 与交易所邀请码，已有机器人不受影响。
                   </div>
                 </div>
 
@@ -660,8 +628,8 @@ export default function AccountPage() {
                   </div>
                 </form>
                 {/* 安全风控提示条 */}
-                <div style={{ marginTop: 20, padding: 12, borderRadius: 4, background: "rgba(234,179,8,0.06)", border: "1px solid rgba(234,179,8,0.25)", fontSize: 12, color: "var(--warning)", lineHeight: 1.6 }}>
-                  ⚠ 风控提示：若账号被标记高危，提现与奖励核实将延长至 48h。
+                <div className="note warn" style={{ marginTop: 20 }}>
+                  风控提示：若账号被标记高危，提现与奖励核实将延长至 48h。
                 </div>
               </div>
             )}
@@ -672,11 +640,11 @@ export default function AccountPage() {
       {/* 绑定 API 弹窗 */}
       {bindOpen && (
         <div
-          style={{ position: "fixed", inset: 0, background: "rgba(7,14,26,0.75)", backdropFilter: "blur(4px)", zIndex: 500, display: "flex", alignItems: "center", justifyContent: "center" }}
+          style={{ position: "fixed", inset: 0, background: "rgba(11,10,8,0.75)", backdropFilter: "blur(4px)", zIndex: 500, display: "flex", alignItems: "center", justifyContent: "center" }}
           onClick={() => setBindOpen(false)}
         >
           <div
-            style={{ width: 520, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid var(--rule)", borderRadius: 10, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 12, animation: "toastIn .22s ease" }}
+            style={{ width: 520, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid var(--rule)", borderRadius: 0, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 12, animation: "toastIn .22s ease" }}
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -713,12 +681,12 @@ export default function AccountPage() {
                   <input className="input" type="password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} placeholder="OKX / Bitget 必填" />
                 </div>
               )}
-              <div style={{ padding: 12, borderRadius: 4, background: "rgba(0,212,170,0.05)", border: "1px solid rgba(0,212,170,0.25)", fontSize: 12, color: "var(--muted)", lineHeight: 1.7 }}>
+              <div style={{ padding: 12, border: "1px solid var(--rule)", borderLeft: "2px solid var(--accent)", fontSize: 12, color: "var(--muted)", lineHeight: 1.7 }}>
                 {(EXCHANGE_HINTS[bindExchange] || []).map((h) => (
                   <div key={h}>· {h}</div>
                 ))}
               </div>
-              <div style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: 12, borderRadius: 4, background: "rgba(239,68,68,0.06)", border: "1px solid rgba(239,68,68,0.25)", fontSize: 12, color: "var(--danger)", lineHeight: 1.6 }}>
+              <div style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: 12, border: "1px solid var(--rule)", borderLeft: "2px solid var(--danger)", fontSize: 12, color: "var(--danger)", lineHeight: 1.6 }}>
                 <span>⚠</span>
                 <span>仅授予「读取 + 合约交易」权限，<strong>严禁绑定带提现权限的 Key</strong>（将拒绝绑定并提示）</span>
               </div>

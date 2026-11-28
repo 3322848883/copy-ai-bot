@@ -8,10 +8,15 @@ export default function TermsPage() {
     <main style={{ minHeight: "100vh", position: "relative" }}>
       <div className="aurora" />
       <div className="grid-bg" />
-      <div style={{ maxWidth: 820, margin: "0 auto", padding: "48px 24px", position: "relative", zIndex: 1 }}>
+      <div className="page-wrap" style={{ maxWidth: 860 }}>
         <Link href="/" style={{ color: "var(--accent)", fontSize: 13, textDecoration: "none" }}>← 返回首页</Link>
-        <h1 style={{ fontSize: 26, fontWeight: 700, margin: "16px 0 8px" }}>服务条款</h1>
-        <div style={{ color: "var(--muted)", fontSize: 12, marginBottom: 24 }}>更新日期：2026-08-15</div>
+        <div className="page-hdr" style={{ marginTop: 18, marginBottom: 24, alignItems: "flex-end" }}>
+          <div>
+            <div className="page-eyebrow">TERMS OF SERVICE · 服务条款</div>
+            <h1 className="page-title">服务条款</h1>
+          </div>
+          <div style={{ color: "var(--muted)", fontSize: 12 }}>更新日期：2026-08-15</div>
+        </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 20, fontSize: 14, lineHeight: 1.8 }}>
           <section>
             <h2 style={{ fontSize: 16, fontWeight: 700, marginBottom: 8 }}>1. 服务性质</h2>

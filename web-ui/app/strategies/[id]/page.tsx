@@ -139,7 +139,7 @@ function calcSharpe(pts: EquityPoint[]): number | null {
   return (mean / std) * Math.sqrt(365);
 }
 
-const DONUT_COLORS = ["#00d4aa", "#4f8bff", "#f59e0b", "#a78bfa", "#f472b6", "#22d3ee", "#84cc16"];
+const DONUT_COLORS = ["#ff4d1c", "#86e3b5", "#e8b45a", "#64748b", "#ff8a5c", "#c9b6ff", "#8fb8ff"];
 
 /** 持仓分布环图：一眼看出仓位集中度（对齐参考设计）。 */
 function PositionDonut({ positions }: { positions: Array<{ symbol: string; notional_usdt?: number | null }> }) {
@@ -148,24 +148,24 @@ function PositionDonut({ positions }: { positions: Array<{ symbol: string; notio
     .sort((a, b) => (b.notional_usdt ?? 0) - (a.notional_usdt ?? 0));
   if (rows.length === 0) return null;
   const total = rows.reduce((s, p) => s + (p.notional_usdt ?? 0), 0);
-  const R = 40;
+  const R = 34;
   const C = 2 * Math.PI * R;
   let offset = 0;
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap", padding: "4px 0 14px" }}>
-      <svg width={104} height={104} viewBox="0 0 104 104" style={{ flexShrink: 0 }}>
-        <circle cx={52} cy={52} r={R} fill="none" stroke="var(--bg)" strokeWidth={14} />
+    <div style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap", padding: "4px 0 14px" }}>
+      <svg width={88} height={88} viewBox="0 0 88 88" style={{ flexShrink: 0 }}>
+        <circle cx={44} cy={44} r={R} fill="none" style={{ stroke: "var(--rule-soft)" }} strokeWidth={11} />
         {rows.map((p, i) => {
           const frac = (p.notional_usdt ?? 0) / total;
           const el = (
             <circle
               key={p.symbol}
-              cx={52} cy={52} r={R} fill="none"
+              cx={44} cy={44} r={R} fill="none"
               stroke={DONUT_COLORS[i % DONUT_COLORS.length]}
-              strokeWidth={14}
+              strokeWidth={11}
               strokeDasharray={`${frac * C} ${C}`}
               strokeDashoffset={-offset * C}
-              transform="rotate(-90 52 52)"
+              transform="rotate(-90 44 44)"
             />
           );
           offset += frac;
@@ -174,10 +174,10 @@ function PositionDonut({ positions }: { positions: Array<{ symbol: string; notio
       </svg>
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         {rows.map((p, i) => (
-          <div key={p.symbol} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
-            <span style={{ width: 8, height: 8, borderRadius: 2, background: DONUT_COLORS[i % DONUT_COLORS.length], display: "inline-block" }} />
-            <span style={{ fontWeight: 600, fontFamily: "var(--font-geist-mono)" }}>{p.symbol}</span>
-            <span style={{ color: "var(--muted)", fontFamily: "var(--font-geist-mono)" }}>
+          <div key={p.symbol} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11.5 }}>
+            <span style={{ width: 7, height: 7, borderRadius: 0, background: DONUT_COLORS[i % DONUT_COLORS.length], display: "inline-block" }} />
+            <span style={{ fontWeight: 500, fontFamily: "var(--font-geist-mono)", fontSize: 11 }}>{p.symbol}</span>
+            <span style={{ color: "var(--muted)", fontFamily: "var(--font-geist-mono)", fontSize: 10.5 }}>
               {(((p.notional_usdt ?? 0) / total) * 100).toFixed(0)}% · {fmtNum(p.notional_usdt ?? 0)} U
             </span>
           </div>
@@ -221,23 +221,24 @@ function EquityChart({ data }: { data: EquityData }) {
   const area = `${path} L${x(pts.length - 1).toFixed(1)},${(PAD.t + innerH).toFixed(1)} L${x(0).toFixed(1)},${(PAD.t + innerH).toFixed(1)} Z`;
   const last = pts[pts.length - 1];
   const positive = last.value >= 0;
-  const color = positive ? "#28c464" : "#ef4444";
+  const color = positive ? "var(--success)" : "var(--danger)";
   const gid = `eq-grad-${range}`;
 
   return (
-    <div>
+    <div style={{ color }}>
       <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
         {RANGE_TABS.map(([key, label]) => (
           <button
             key={key}
             onClick={() => setRange(key)}
             style={{
-              padding: "6px 16px", borderRadius: 999, fontSize: 12, cursor: "pointer",
-              border: range === key ? "1px solid var(--accent)" : "1px solid var(--rule)",
-              background: range === key ? "var(--accent-soft)" : "transparent",
-              color: range === key ? "var(--accent)" : "var(--muted)",
+              padding: "6px 13px", borderRadius: 0, fontSize: 11, cursor: "pointer",
+              border: range === key ? "1px solid var(--fg)" : "1px solid var(--rule)",
+              background: range === key ? "var(--fg)" : "transparent",
+              color: range === key ? "var(--bg)" : "var(--muted)",
               fontWeight: range === key ? 500 : 400,
-              fontFamily: "inherit",
+              fontFamily: "var(--font-geist-mono)",
+              letterSpacing: "0.04em",
             }}
           >
             {label}
@@ -250,29 +251,29 @@ function EquityChart({ data }: { data: EquityData }) {
       <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }}>
         <defs>
           <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={positive ? "#28c464" : "#ef4444"} stopOpacity="0.32" />
-            <stop offset="100%" stopColor={positive ? "#28c464" : "#ef4444"} stopOpacity="0" />
+            <stop offset="0%" stopColor="currentColor" stopOpacity="0.32" />
+            <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
           </linearGradient>
         </defs>
         {[0, 0.25, 0.5, 0.75, 1].map((t) => {
           const gy = PAD.t + innerH * t;
-          return <line key={t} x1={PAD.l} x2={W - PAD.r} y1={gy} y2={gy} stroke="var(--rule)" strokeWidth="1" strokeDasharray="3 4" />;
+          return <line key={t} x1={PAD.l} x2={W - PAD.r} y1={gy} y2={gy} style={{ stroke: "var(--rule)" }} strokeWidth="1" strokeDasharray="3 4" />;
         })}
         <path d={area} fill={`url(#${gid})`} />
-        <path d={path} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" filter="drop-shadow(0 0 8px rgba(0,212,170,0.35))" />
+        <path d={path} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" filter="drop-shadow(0 0 8px color-mix(in srgb, currentColor 40%, transparent))" />
         {pts.map((p, i) => (
-          <circle key={i} cx={x(i)} cy={y(p.value)} r="2.2" fill={color} />
+          <circle key={i} cx={x(i)} cy={y(p.value)} r="2.2" fill="currentColor" />
         ))}
         {[0, 0.25, 0.5, 0.75, 1].map((t) => {
           const v = min + span * (1 - t);
           return (
-            <text key={t} x={PAD.l - 8} y={PAD.t + innerH * t + 4} textAnchor="end" fontSize="10" fill="var(--muted)">
+            <text key={t} x={PAD.l - 8} y={PAD.t + innerH * t + 4} textAnchor="end" fontSize="10" style={{ fill: "var(--muted)" }}>
               {v >= 0 ? "+" : ""}{v.toFixed(0)}%
             </text>
           );
         })}
-        <text x={x(0)} y={H - 8} fontSize="10" fill="var(--muted)">{pts[0].date.slice(5)}</text>
-        <text x={x(pts.length - 1)} y={H - 8} textAnchor="end" fontSize="10" fill="var(--muted)">{last.date.slice(5)}</text>
+        <text x={x(0)} y={H - 8} fontSize="10" style={{ fill: "var(--muted)" }}>{pts[0].date.slice(5)}</text>
+        <text x={x(pts.length - 1)} y={H - 8} textAnchor="end" fontSize="10" style={{ fill: "var(--muted)" }}>{last.date.slice(5)}</text>
       </svg>
     </div>
   );
@@ -430,7 +431,7 @@ export default function StrategyDetailPage() {
       <div className="grid-bg" />
       <style>{`
         .saas-poscard { transition: border-color .15s; }
-        .saas-poscard:hover { border-color: rgba(0,212,170,.35); }
+        .saas-poscard:hover { border-color: rgba(255,77,28,.35); }
       `}</style>
 
       <div className="page-wrap">
@@ -443,12 +444,12 @@ export default function StrategyDetailPage() {
 
         {/* ★ T2.11 缓存兜底标注 */}
         {detail.profile_state?.placeholder && (
-          <div style={{ background: "rgba(234,179,8,0.1)", border: "1px solid rgba(234,179,8,0.35)", color: "#fbbf24", borderRadius: 6, padding: "10px 14px", fontSize: 13, marginBottom: 12 }}>
+          <div style={{ background: "rgba(232,180,90,0.1)", border: "1px solid rgba(232,180,90,0.35)", color: "var(--warning)", borderRadius: 0, padding: "10px 14px", fontSize: 12, marginBottom: 12 }}>
             数据同步中，请稍后查看
           </div>
         )}
         {detail.profile_state?.is_stale && (
-          <div style={{ background: "rgba(234,179,8,0.1)", border: "1px solid rgba(234,179,8,0.35)", color: "#fbbf24", borderRadius: 6, padding: "10px 14px", fontSize: 13, marginBottom: 12 }}>
+          <div style={{ background: "rgba(232,180,90,0.1)", border: "1px solid rgba(232,180,90,0.35)", color: "var(--warning)", borderRadius: 0, padding: "10px 14px", fontSize: 12, marginBottom: 12 }}>
             数据更新于昨日（画像同步延迟）· 最新信号仍实时推送，收益率曲线暂缓更新
           </div>
         )}
@@ -457,14 +458,14 @@ export default function StrategyDetailPage() {
         <div
           style={{
             position: "relative", overflow: "hidden", background: "var(--surface)", border: "1px solid var(--rule)",
-            borderRadius: 10, padding: 28, display: "flex", justifyContent: "space-between", alignItems: "center",
+            borderRadius: 0, padding: "30px 32px", display: "flex", justifyContent: "space-between", alignItems: "center",
             gap: 24, flexWrap: "wrap", marginBottom: 16,
           }}
         >
-          <div style={{ position: "absolute", bottom: -60, right: -60, width: 240, height: 240, borderRadius: "50%", background: "radial-gradient(circle, rgba(0,212,170,0.1), transparent 70%)", pointerEvents: "none" }} />
+          <div style={{ position: "absolute", bottom: -60, right: -60, width: 240, height: 240, borderRadius: "50%", background: "radial-gradient(circle, rgba(255,77,28,0.1), transparent 70%)", pointerEvents: "none" }} />
           <div style={{ position: "relative", zIndex: 1, display: "flex", flexDirection: "column", gap: 12, flex: 1, minWidth: 320 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-              <span style={{ fontSize: 26, fontWeight: 700, letterSpacing: "-0.01em" }}>{detail.display_name}</span>
+              <span style={{ fontSize: 34, fontWeight: 600, letterSpacing: "-0.03em", lineHeight: 1.1 }}>{detail.display_name}</span>
               <span className={`tag ${STYLE_TAG[detail.style] ?? ""}`} style={{ fontSize: 11, padding: "3px 12px" }}>{STYLE_LABEL[detail.style] ?? detail.style}</span>
               {listed ? (
                 <span className="badge badge-ok">运行中</span>
@@ -474,7 +475,7 @@ export default function StrategyDetailPage() {
                 </span>
               )}
             </div>
-            <div style={{ color: "var(--muted)", maxWidth: 620 }}>{desc}</div>
+            <div style={{ color: "var(--muted)", maxWidth: 620, fontSize: 13, lineHeight: 1.85 }}>{desc}</div>
             <div style={{ display: "flex", gap: 32, flexWrap: "wrap", marginTop: 4 }}>
               {[
                 { label: "30日收益", value: `${detail.roi_30d >= 0 ? "+" : ""}${detail.roi_30d.toFixed(1)}%`, color: detail.roi_30d >= 0 ? "var(--success)" : "var(--danger)", big: true },
@@ -486,8 +487,8 @@ export default function StrategyDetailPage() {
                 { label: "夏普比率", value: sharpe != null ? sharpe.toFixed(2) : "—", color: undefined, big: false },
               ].map((m) => (
                 <div key={m.label}>
-                  <div style={{ fontSize: 10, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.08em" }}>{m.label}</div>
-                  <div style={{ fontFamily: "var(--font-geist-mono)", fontSize: m.big ? 22 : 16, fontWeight: 700, color: m.color ?? "var(--fg)", marginTop: 2, fontVariantNumeric: "tabular-nums" }}>
+                  <div style={{ fontSize: 8.5, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.14em", fontFamily: "var(--font-geist-mono)" }}>{m.label}</div>
+                  <div style={{ fontFamily: "var(--font-geist-mono)", fontSize: m.big ? 26 : 13, fontWeight: 500, color: m.color ?? "var(--fg)", marginTop: 4, fontVariantNumeric: "tabular-nums", letterSpacing: m.big ? "-0.03em" : "0" }}>
                     {m.value}
                   </div>
                 </div>
@@ -499,7 +500,7 @@ export default function StrategyDetailPage() {
               followDisabled ? (
                 <div style={{
                   height: 48, display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-                  borderRadius: 10, border: "1px dashed var(--border-strong, rgba(148,163,184,0.4))",
+                  borderRadius: 0, border: "1px dashed var(--border-strong, rgba(148,163,184,0.4))",
                   background: "rgba(148,163,184,0.06)", color: "var(--secondary)", fontSize: 15, fontWeight: 600,
                 }}>
                   暂未开放跟单 · 敬请期待
@@ -523,11 +524,11 @@ export default function StrategyDetailPage() {
         </div>
 
         {/* ★ 账户实时快照（4 卡）：先回答“他现在拿多大仓、浮盈多少” */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 8 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))", gap: 12, marginBottom: 8 }}>
           {accountCards.map((c) => (
-            <div key={c.label} style={{ background: "var(--surface)", border: "1px solid var(--rule)", borderRadius: 10, padding: "16px 18px" }}>
-              <div style={{ fontSize: 10, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.08em" }}>{c.label}</div>
-              <div style={{ fontFamily: "var(--font-geist-mono)", fontSize: 22, fontWeight: 700, color: c.color ?? "var(--fg)", marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
+            <div key={c.label} style={{ background: "var(--surface)", border: "1px solid var(--rule)", borderRadius: 0, padding: "18px 20px" }}>
+              <div style={{ fontSize: 8.5, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.14em", fontFamily: "var(--font-geist-mono)" }}>{c.label}</div>
+              <div style={{ fontFamily: "var(--font-geist-mono)", fontSize: 24, fontWeight: 500, color: c.color ?? "var(--fg)", marginTop: 6, fontVariantNumeric: "tabular-nums", letterSpacing: "-0.03em" }}>
                 {c.value}
               </div>
             </div>
@@ -546,27 +547,27 @@ export default function StrategyDetailPage() {
               key={t.key}
               onClick={() => { setTab(t.key); setOrderPage(1); }}
               style={{
-                padding: "7px 16px", borderRadius: 999, fontSize: 13, cursor: "pointer",
-                border: tab === t.key ? "1px solid var(--accent)" : "1px solid var(--rule)",
-                background: tab === t.key ? "var(--accent-soft)" : "transparent",
-                color: tab === t.key ? "var(--accent)" : "var(--muted)",
+                padding: "7px 15px", borderRadius: 0, fontSize: 11.5, cursor: "pointer",
+                border: tab === t.key ? "1px solid var(--fg)" : "1px solid var(--rule)",
+                background: tab === t.key ? "var(--fg)" : "transparent",
+                color: tab === t.key ? "var(--bg)" : "var(--muted)",
                 fontWeight: tab === t.key ? 600 : 400, fontFamily: "inherit",
                 display: "inline-flex", alignItems: "center", gap: 8,
               }}
             >
               {t.label}
               <span style={{
-                fontSize: 10, fontFamily: "var(--font-geist-mono)", padding: "1px 7px", borderRadius: 999,
-                background: tab === t.key ? "rgba(0,212,170,.16)" : "var(--bg)",
-                color: tab === t.key ? "var(--accent)" : "var(--tertiary)",
+                fontSize: 9.5, fontFamily: "var(--font-geist-mono)", padding: "1px 7px", borderRadius: 0,
+                background: tab === t.key ? "rgba(11,10,8,0.14)" : "var(--bg)",
+                color: tab === t.key ? "var(--bg)" : "var(--tertiary)",
               }}>{t.count}</span>
             </button>
           ))}
           <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--muted)" }}>
             {detail.profile_state?.is_stale || detail.profile_state?.placeholder ? (
-              <span className="badge badge-warn" style={{ fontSize: 10 }}>● 数据延迟</span>
+              <span className="badge badge-warn" style={{ fontSize: 10 }}>数据延迟</span>
             ) : (
-              <span className="badge badge-ok" style={{ fontSize: 10 }}>● 数据正常</span>
+              <span className="badge badge-ok" style={{ fontSize: 10 }}>数据正常</span>
             )}
             <span>最后同步 {lastSync ? fmtSync(lastSync) : detail.positions_source === "live" ? "实时" : "—"}</span>
           </span>
@@ -601,48 +602,54 @@ export default function StrategyDetailPage() {
                   : "信号推算持仓"}
             </span>
           </div>
-          {detail.positions_source !== "live" ? null : <PositionDonut positions={detail.positions} />}
+          {detail.positions_source === "live" && detail.positions.length > 1 ? <PositionDonut positions={detail.positions} /> : null}
           {detail.positions.length === 0 ? (
             <div style={{ color: "var(--muted)", fontSize: 13, padding: "16px 0" }}>数据同步中，请稍后查看</div>
           ) : (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 16 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16 }}>
               {detail.positions.map((p, i) => (
-                <div key={i} className="saas-poscard" style={{ border: "1px solid var(--rule)", borderRadius: 10, padding: 16, background: "var(--bg)", display: "flex", flexDirection: "column", gap: 12 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span style={{ fontFamily: "var(--font-geist-mono)", fontWeight: 600 }}>{p.symbol}</span>
-                    <span
-                      style={{
-                        fontFamily: "var(--font-geist-mono)", fontSize: 11, fontWeight: 600, padding: "1px 8px", borderRadius: 4,
-                        color: p.side === "long" ? "var(--success)" : "var(--danger)",
-                        background: p.side === "long" ? "rgba(40,196,100,0.12)" : "rgba(239,68,68,0.12)",
-                      }}
-                    >
-                      {p.side === "long" ? "做多" : "做空"}
+                <div key={i} className="saas-poscard" style={{ border: "1px solid var(--rule)", borderRadius: 0, padding: "16px 18px", background: "var(--bg)", display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap" }}>
+                      <span style={{ fontFamily: "var(--font-geist-mono)", fontWeight: 500, fontSize: 13 }}>{p.symbol}</span>
+                      <span
+                        style={{
+                          fontFamily: "var(--font-geist-mono)", fontSize: 9.5, fontWeight: 500, padding: "1px 7px", borderRadius: 0,
+                          letterSpacing: "0.06em",
+                          color: p.side === "long" ? "var(--success)" : "var(--danger)",
+                          background: p.side === "long" ? "rgba(134,227,181,0.12)" : "rgba(255,106,77,0.12)",
+                        }}
+                      >
+                        {p.side === "long" ? "做多" : "做空"}
+                      </span>
+                      <span style={{ fontFamily: "var(--font-geist-mono)", fontSize: 9.5, color: "var(--tertiary)" }}>
+                        {p.leverage != null ? `${p.leverage}×` : "—"}
+                      </span>
+                    </span>
+                    <span style={{ textAlign: "right" }}>
+                      <span style={{ display: "block", fontSize: 8, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.12em", fontFamily: "var(--font-geist-mono)", marginBottom: 3 }}>未实现盈亏</span>
+                      <span style={{ fontFamily: "var(--font-geist-mono)", fontSize: 13.5, fontWeight: 500, color: p.unrealized_pnl == null ? "var(--muted)" : p.unrealized_pnl >= 0 ? "var(--success)" : "var(--danger)" }}>
+                        {p.unrealized_pnl == null ? "—" : `${p.unrealized_pnl >= 0 ? "+" : ""}${fmtNum(p.unrealized_pnl)} U`}
+                      </span>
                     </span>
                   </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px 12px" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(96px, 1fr))", gap: "10px 14px", paddingTop: 10, borderTop: "1px solid var(--rule-soft)" }}>
                     {[
-                      // live=实时持仓接口（qty 为真实数量）；baseline/replay=占比推算（qty 为仓位占比%）
                       detail.positions_source === "live"
                         ? ["数量", p.qty != null ? fmtNum(p.qty, 4) : "—"]
                         : ["仓位占比", p.qty != null ? `${p.qty}%` : "—"],
-                      ["杠杆", p.leverage != null ? `${p.leverage}×` : "—"],
                       ["开仓价", fmtPrice(p.entry_price)],
                       ["标记价", fmtPrice(p.mark_price)],
-                      ["名义价值", p.notional_usdt != null ? `${fmtNum(p.notional_usdt)} USDT` : "—"],
-                      ["保证金", p.margin_usdt != null ? `${fmtNum(p.margin_usdt)} USDT` : "—"],
                     ].map(([k, v]) => (
                       <div key={k}>
-                        <div style={{ fontSize: 10, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.06em" }}>{k}</div>
-                        <div style={{ fontFamily: "var(--font-geist-mono)", fontSize: 12, fontWeight: 600, marginTop: 2 }}>{v}</div>
+                        <div style={{ fontSize: 8, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.12em", fontFamily: "var(--font-geist-mono)" }}>{k}</div>
+                        <div style={{ fontFamily: "var(--font-geist-mono)", fontSize: 11.5, fontWeight: 500, marginTop: 3 }}>{v}</div>
                       </div>
                     ))}
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 10, borderTop: "1px solid rgba(51,65,85,0.4)" }}>
-                    <span style={{ fontSize: 10, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.06em" }}>未实现盈亏</span>
-                    <span style={{ fontFamily: "var(--font-geist-mono)", fontWeight: 600, color: p.unrealized_pnl == null ? "var(--muted)" : p.unrealized_pnl >= 0 ? "var(--success)" : "var(--danger)" }}>
-                      {p.unrealized_pnl == null ? "—" : `${p.unrealized_pnl >= 0 ? "+" : ""}${fmtNum(p.unrealized_pnl)} USDT`}
-                    </span>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", paddingTop: 8, borderTop: "1px dashed var(--rule-soft)", fontSize: 10, color: "var(--muted)", fontFamily: "var(--font-geist-mono)" }}>
+                    <span>名义 {p.notional_usdt != null ? `${fmtNum(p.notional_usdt)} U` : "—"}</span>
+                    <span>保证金 {p.margin_usdt != null ? `${fmtNum(p.margin_usdt)} U` : "—"}</span>
                   </div>
                 </div>
               ))}

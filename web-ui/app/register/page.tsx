@@ -101,8 +101,8 @@ function RegisterForm() {
     const hasSpecial = /[^a-zA-Z0-9]/.test(pw);
     if (len >= 8 && hasLetter && hasDigit && hasSpecial) return { label: "强度：强", level: 3, color: "var(--success)" };
     if (len >= 8 && hasLetter && hasDigit) return { label: "强度：中", level: 2, color: "var(--warning)" };
-    if (len >= 8) return { label: "强度：弱（建议含字母与数字）", level: 1, color: "#f87171" };
-    if (len > 0) return { label: "至少 8 位", level: 1, color: "#f87171" };
+    if (len >= 8) return { label: "强度：弱（建议含字母与数字）", level: 1, color: "var(--danger)" };
+    if (len > 0) return { label: "至少 8 位", level: 1, color: "var(--danger)" };
     return { label: "", level: 0, color: "var(--rule)" };
   }
   const st = pwdStrength(password);
@@ -241,7 +241,7 @@ function RegisterForm() {
   const obSteps: CSSProperties = { ...S.steps, gap: 4 };
   const obStepItem: CSSProperties = { ...S.stepItem, gap: 5, fontSize: 10.5 };
   const obStepNum: CSSProperties = { ...S.stepNum, width: 20, height: 20, fontSize: 10 };
-  const obStepLine: CSSProperties = { width: 18, height: 1, background: "rgba(51,65,85,0.6)" };
+  const obStepLine: CSSProperties = { width: 18, height: 1, background: "var(--rule)" };
 
   return (
     <main style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}>
@@ -250,14 +250,14 @@ function RegisterForm() {
         <AuthBrand visible={wide} />
 
         {/* 右侧玻璃拟态认证卡片 */}
-        <div style={S.authCard}>
+        <div className="auth-card" style={S.authCard}>
           {/* Tab 切换（auth-tabs 滑动高亮；登录保留独立路由 /login） */}
           <div style={S.tabsWrap}>
             <div style={{ ...S.tabIndicator, transform: "translateX(calc(100% + 4px))" }} />
             <button type="button" style={{ ...S.tabBtn, color: "var(--muted)", fontWeight: 500 }} onClick={() => router.push("/login")}>
               登 录
             </button>
-            <button type="button" style={{ ...S.tabBtn, color: "#06281f", fontWeight: 600 }}>
+            <button type="button" style={{ ...S.tabBtn, color: "#170a05", fontWeight: 600 }}>
               注 册
             </button>
           </div>
@@ -292,7 +292,7 @@ function RegisterForm() {
               {step === 1 && (
                 <form onSubmit={onRegister} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
                   {invite && (
-                    <div style={{ background: "rgba(0,212,170,0.1)", border: "1px solid rgba(0,212,170,0.35)", color: "var(--accent)", borderRadius: 6, padding: "10px 14px", fontSize: 13 }}>
+                    <div style={{ background: "rgba(255,77,28,0.1)", border: "1px solid rgba(255,77,28,0.35)", color: "var(--accent)", borderRadius: 6, padding: "10px 14px", fontSize: 13 }}>
                       好友邀请注册 · 邀请码 <strong style={{ letterSpacing: 2 }}>{invite}</strong>
                     </div>
                   )}
@@ -332,7 +332,7 @@ function RegisterForm() {
                                 flex: 1,
                                 height: 4,
                                 borderRadius: 2,
-                                background: i <= st.level ? st.color : "rgba(51,65,85,0.6)",
+                                background: i <= st.level ? st.color : "var(--rule)",
                                 transition: "background 0.2s",
                               }}
                             />

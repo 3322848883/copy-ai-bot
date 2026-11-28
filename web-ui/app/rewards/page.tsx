@@ -86,7 +86,7 @@ export default function RewardsPage() {
   const cards: Array<{ label: string; val: number | undefined; color?: string; sub: string; highlight?: boolean }> = [
     { label: "可提现余额", val: bal?.available_usdt, color: "var(--accent)", sub: "USDT · 可立即申请提现", highlight: true },
     { label: "累计奖励", val: bal?.total_usdt, sub: "USDT · 所有记录 SUM（含取消/回滚）" },
-    { label: "提现中", val: bal?.withdrawing_usdt, color: "#60a5fa", sub: "USDT · 审核 / 打款中" },
+    { label: "提现中", val: bal?.withdrawing_usdt, color: "var(--success)", sub: "USDT · 审核 / 打款中" },
     { label: "已提现", val: bal?.paid_usdt, color: "var(--muted)", sub: "USDT · 含链上 TxHash" },
     { label: "冻结", val: bal?.frozen_usdt, color: "var(--danger)", sub: "USDT · 48h 风控核实中" },
   ];
@@ -135,7 +135,7 @@ export default function RewardsPage() {
               className="kpi-card"
               style={
                 c.highlight
-                  ? { borderColor: "rgba(0,212,170,0.45)", background: "linear-gradient(135deg, rgba(0,212,170,0.06), var(--surface))", borderTop: "2px solid var(--accent)" }
+                  ? { borderColor: "rgba(255,77,28,0.45)", background: "linear-gradient(135deg, rgba(255,77,28,0.06), var(--surface))", borderTop: "2px solid var(--accent)" }
                   : undefined
               }
             >
@@ -177,6 +177,7 @@ export default function RewardsPage() {
               <div style={{ fontSize: 13 }}>该状态下暂无奖励记录</div>
             </div>
           ) : (
+            <div style={{ overflowX: "auto" }}>
             <table className="ftx-table">
               <thead>
                 <tr><th>时间</th><th>来源</th><th>下级</th><th className="num">金额</th><th>状态</th><th>备注</th></tr>
@@ -200,6 +201,7 @@ export default function RewardsPage() {
                 })}
               </tbody>
             </table>
+            </div>
           )}
 
           {/* 页码方块分页 */}

@@ -12,7 +12,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
         {error.digest && <span style={{ fontFamily: "var(--font-geist-mono)", fontSize: 11, color: "var(--tertiary)" }}>参考码：{error.digest}</span>}
       </p>
       <div style={{ display: "flex", gap: 12, marginTop: 24 }}>
-        <button onClick={reset} style={{ padding: "10px 24px", fontSize: 13, fontWeight: 600, background: "var(--accent)", color: "#06281f", borderRadius: 8, border: "none", cursor: "pointer" }}>
+        <button onClick={reset} style={{ padding: "10px 24px", fontSize: 13, fontWeight: 600, background: "var(--accent)", color: "#170a05", borderRadius: 8, border: "none", cursor: "pointer" }}>
           重试
         </button>
         <Link href="/" style={{ padding: "10px 24px", fontSize: 13, border: "1px solid var(--rule)", color: "var(--muted)", borderRadius: 8, textDecoration: "none" }}>

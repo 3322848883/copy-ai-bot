@@ -150,7 +150,7 @@ export default function FollowModal({
 
   return (
     <div
-      style={{ position: "fixed", inset: 0, background: "rgba(7,14,26,0.8)", backdropFilter: "blur(4px)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
+      style={{ position: "fixed", inset: 0, background: "rgba(11,10,8,0.8)", backdropFilter: "blur(4px)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
       onClick={(e) => { if (e.target === e.currentTarget) { onClose(); setFormMsg(""); } }}
     >
       <div style={{ width: 520, maxWidth: "92vw", maxHeight: "88vh", overflowY: "auto", background: "var(--surface-overlay)", border: "1px solid var(--rule)", borderRadius: 10, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
@@ -268,7 +268,7 @@ export default function FollowModal({
             />
           </div>
         )}
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: 12, borderRadius: 6, background: "rgba(234,179,8,0.08)", border: "1px solid rgba(234,179,8,0.3)", fontSize: 12, color: "var(--warning)" }}>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: 12, borderRadius: 6, background: "rgba(232,180,90,0.08)", border: "1px solid rgba(232,180,90,0.3)", fontSize: 12, color: "var(--warning)" }}>
           <span>⚠</span>
           <span>本策略为高风险合约交易，历史最大回撤 {strategy.max_drawdown.toFixed(1)}%。我已阅读并同意<Link href="/terms" style={{ color: "var(--warning)" }}>风险揭示</Link>。</span>
         </div>

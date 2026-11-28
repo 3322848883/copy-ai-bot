@@ -28,15 +28,19 @@ class BindExchangeInviteIn(BaseModel):
 @router.get("/me")
 async def my_identity(db: DbDep, user_id: int = Depends(get_current_user)) -> dict:
     """当前用户身份概览：所属所 / 身份类型 / 交易所邀请码绑定状态。"""
-    from api.models.user import Identity
+    from api.models.user import Identity, User
 
+    user = await db.get(User, user_id)
+    email = user.email if user else None
     identity = await db.get(Identity, user_id)
     if identity is None:
         return {
+            "email": email,
             "exchange": None, "identity_type": "normal", "exchange_invite_bound": False,
             "exchange_invite_code": None, "exchange_invite_status": None,
         }
     return {
+        "email": email,
         "exchange": identity.exchange,
         "identity_type": identity.identity_type or "normal",
         # ★ 仅复核通过才算"已绑定生效"（免订阅资格以 approved 为准）

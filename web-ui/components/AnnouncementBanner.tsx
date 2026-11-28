@@ -10,9 +10,9 @@ type Announcement = { id: number; title: string; body: string | null; level: str
 const DISMISS_KEY = "ss_ann_dismissed";
 
 const LEVEL_STYLE: Record<string, { bg: string; border: string; color: string; icon: string }> = {
-  info: { bg: "rgba(0,212,170,0.08)", border: "rgba(0,212,170,0.35)", color: "#00d4aa", icon: "📣" },
-  warning: { bg: "rgba(234,179,8,0.08)", border: "rgba(234,179,8,0.35)", color: "#eab308", icon: "⚠" },
-  critical: { bg: "rgba(248,113,113,0.10)", border: "rgba(248,113,113,0.40)", color: "#f87171", icon: "🚨" },
+  info: { bg: "color-mix(in srgb, var(--accent) 8%, transparent)", border: "color-mix(in srgb, var(--accent) 35%, transparent)", color: "var(--accent)", icon: "📣" },
+  warning: { bg: "color-mix(in srgb, var(--warning) 9%, transparent)", border: "color-mix(in srgb, var(--warning) 36%, transparent)", color: "var(--warning)", icon: "⚠" },
+  critical: { bg: "color-mix(in srgb, var(--danger) 10%, transparent)", border: "color-mix(in srgb, var(--danger) 38%, transparent)", color: "var(--danger)", icon: "🚨" },
 };
 
 /** 平台公告横幅：置顶/最新已发布公告，可关闭（按公告 id 记忆），登录态实时接收 WS 广播。 */

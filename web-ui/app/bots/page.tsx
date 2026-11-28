@@ -33,9 +33,9 @@ type Order = { id: number; action: string; qty: number; filled_qty?: number; sta
 type FundingItem = { symbol: string; amount: number; asset: string; time: number | null };
 
 const STATUS_META: Record<string, { label: string; color: string }> = {
-  active: { label: "运行中", color: "#28c464" },
-  paused: { label: "已暂停", color: "#eab308" },
-  stopped: { label: "已停止", color: "#ef4444" },
+  active: { label: "运行中", color: "#86e3b5" },
+  paused: { label: "已暂停", color: "#e8b45a" },
+  stopped: { label: "已停止", color: "#ff6a4d" },
 };
 
 function fmtNum(n: number, digits = 2) {
@@ -316,8 +316,6 @@ export default function MyBotsPage() {
       <div className="grid-bg" />
       <style>{`
         @keyframes saasPulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
-        .saas-bcard { transition: box-shadow .2s, border-color .2s; }
-        .saas-bcard:hover { border-color: rgba(100,116,139,.55); box-shadow: 0 8px 24px rgba(0,0,0,.35); }
       `}</style>
 
       <div className="page-wrap">
@@ -335,42 +333,38 @@ export default function MyBotsPage() {
           </div>
         </div>
 
-        {/* 指标条 */}
-        <div className="kpi-grid" style={{ marginBottom: 16 }}>
-          <div className="kpi-card">
-            <div className="kpi-l">运行中机器人</div>
-            <div className="kpi-v">{stats.running}<span style={{ fontSize: 13, fontWeight: 400, color: "var(--muted)" }}> / {bots.length}</span></div>
-            <div className="kpi-s">{stats.paused} 个已暂停</div>
+        {/* 指标条（发丝线四栏，等宽数字） */}
+        <div className="home-strip">
+          <div className="home-strip-cell">
+            <div className="home-strip-l">运行中 <span>BOTS</span></div>
+            <div className="home-strip-v">
+              {stats.running}<em>/ {bots.length}</em>
+            </div>
+            <div className="home-strip-s">{stats.paused} 个已暂停</div>
           </div>
-          <div className="kpi-card">
-            <div className="kpi-l">当前持仓</div>
-            <div className="kpi-v">{stats.positions}</div>
-            <div className="kpi-s">全部机器人持仓</div>
+          <div className="home-strip-cell">
+            <div className="home-strip-l">当前持仓 <span>POSITIONS</span></div>
+            <div className="home-strip-v">{stats.positions}</div>
+            <div className="home-strip-s">占用保证金 {fmtNum(stats.locked)} USDT</div>
           </div>
-          <div className="kpi-card">
-            <div className="kpi-l">已实现盈亏</div>
-            <div className="kpi-v" style={{ color: stats.realized >= 0 ? "var(--success)" : "var(--danger)" }}>
+          <div className="home-strip-cell">
+            <div className="home-strip-l">已实现盈亏 <span>REALIZED</span></div>
+            <div className="home-strip-v" style={{ color: stats.realized >= 0 ? "var(--success)" : "var(--danger)" }}>
               {stats.realized >= 0 ? "+" : ""}{fmtNum(stats.realized)}
             </div>
-            <div className="kpi-s">USDT · 含手续费</div>
+            <div className="home-strip-s">USDT · 含手续费</div>
           </div>
-          <div className="kpi-card">
-            <div className="kpi-l">未实现盈亏</div>
-            <div className="kpi-v" style={{ color: stats.unrealized >= 0 ? "var(--success)" : "var(--danger)" }}>
+          <div className="home-strip-cell">
+            <div className="home-strip-l">未实现盈亏 <span>UNREALIZED</span></div>
+            <div className="home-strip-v" style={{ color: stats.unrealized >= 0 ? "var(--success)" : "var(--danger)" }}>
               {stats.unrealized >= 0 ? "+" : ""}{fmtNum(stats.unrealized)}
             </div>
-            <div className="kpi-s">USDT · WS 实时推送</div>
-          </div>
-          <div className="kpi-card">
-            <div className="kpi-l">占用保证金</div>
-            <div className="kpi-v">{fmtNum(stats.locked)}</div>
-            <div className="kpi-s">USDT · 全部机器人</div>
+            <div className="home-strip-s">USDT · WS 实时推送</div>
           </div>
         </div>
-
         {/* 订阅过期横幅（G10：已过期可平仓不可开仓 + 续费链接） */}
         {sub && !sub.active && (
-          <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderRadius: 8, border: "1px solid rgba(234,179,8,0.35)", background: "rgba(234,179,8,0.07)", fontSize: 12, color: "var(--warning)", marginBottom: 16, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderRadius: 0, border: "1px solid rgba(232,180,90,0.35)", background: "rgba(232,180,90,0.07)", fontSize: 12, color: "var(--warning)", marginBottom: 16, flexWrap: "wrap" }}>
             <span>⚠</span>
             <span>
               订阅未开通或已过期{sub.expires_at ? `（${localDate(sub.expires_at) ?? "—"}）` : ""} · <strong style={{ color: "var(--warning)" }}>跟单已暂停开仓，已有持仓可正常平仓</strong>。请尽快{" "}
@@ -379,7 +373,7 @@ export default function MyBotsPage() {
           </div>
         )}
 
-        {msg && <div style={{ background: "rgba(22,163,74,0.1)", border: "1px solid rgba(22,163,74,0.4)", color: "#4ade80", borderRadius: 6, padding: "10px 14px", fontSize: 13, marginBottom: 16 }}>{msg}</div>}
+        {msg && <div className="alert-ok">{msg}</div>}
         {err && <div className="error-box">{err}</div>}
 
         {bots.length === 0 ? (
@@ -393,218 +387,253 @@ export default function MyBotsPage() {
             <Link href="/strategies" className="btn btn-primary">去策略广场</Link>
           </div>
         ) : (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(360px, 1fr))", gap: 16, alignItems: "stretch" }}>
+          <div className="bot-table">
+            <div className="bot-head">
+              <span>机器人 / 策略</span>
+              <span>交易所</span>
+              <span>杠杆 · 名义</span>
+              <span style={{ textAlign: "right" }}>未实现</span>
+              <span style={{ textAlign: "right" }}>已实现</span>
+              <span>状态</span>
+              <span />
+            </div>
+
             {bots.map((bot) => {
               const sm = STATUS_META[bot.status] ?? STATUS_META.stopped;
               const dir = botDirection(bot);
+              const open = expanded === bot.id;
+              const total = bot.pnl.realized_pnl_usdt + bot.pnl.unrealized_pnl_usdt;
               return (
-                <div
-                  key={bot.id}
-                  className="card saas-bcard"
-                  style={{
-                    padding: 20, display: "flex", flexDirection: "column", gap: 16, position: "relative", overflow: "hidden",
-                    opacity: bot.status === "stopped" ? 0.72 : 1,
-                  }}
-                >
-                  {/* 卡头：名称 + 机器人编号 + 状态呼吸圆点 */}
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span style={{ fontWeight: 600, fontSize: 15, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                      {bot.strategy_name}
-                      {bot.paper && (
-                        <span style={{ fontSize: 11, color: "var(--accent)", background: "var(--accent-soft)", padding: "2px 8px", borderRadius: 12 }}>模拟盘</span>
-                      )}
-                      {bot.paper && bot.free_balance != null && (
-                        <span style={{ fontSize: 11, color: bot.free_balance >= 0 ? "var(--success)" : "var(--danger)", background: "rgba(40,196,100,0.1)", padding: "2px 8px", borderRadius: 12 }}>
-                          余额 {fmtNum(bot.free_balance)}
-                        </span>
-                      )}
-                      <span style={{ fontSize: 11, color: "var(--muted)", border: "1px solid var(--rule)", padding: "1px 6px", borderRadius: 10 }}>{bot.exchange.toUpperCase()}</span>
-                      <span style={{ fontFamily: "var(--font-geist-mono)", fontSize: 10, color: "var(--tertiary)", fontWeight: 400 }}>#{String(bot.id).padStart(4, "0")}</span>
-                    </span>
-                    <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--muted)" }}>
-                      <span
-                        style={{
-                          width: 8, height: 8, borderRadius: "50%", background: sm.color, boxShadow: `0 0 8px ${sm.color}`,
-                          animation: bot.status === "active" ? "saasPulse 2s infinite" : "none",
-                        }}
-                      />
-                      {sm.label}
-                    </span>
-                  </div>
-
-                  {/* 2×2 参数网格：方向/杠杆/保证金模式/跟单比例/名义价值/已实现盈亏/未实现盈亏/今日成交 */}
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px 16px" }}>
-                    {[
-                      ["方向", dir.text, dir.color],
-                      ["杠杆", `${bot.leverage}×`, undefined],
-                      ["保证金模式", bot.margin_mode === "isolated" ? "逐仓" : "全仓", undefined],
-                      ["跟单比例", bot.amount_mode === "fixed" ? `${fmtNum(bot.fixed_amount_usdt ?? 0)} USDT` : bot.amount_mode === "position_ratio" ? "按仓位比例（跟随带单员）" : `${bot.percent ?? 0}%`, undefined],
-                      ["名义价值", `${fmtNum(bot.pnl.total_notional_usdt)} USDT`, undefined],
-                      ["已实现盈亏", `${bot.pnl.realized_pnl_usdt >= 0 ? "+" : ""}${fmtNum(bot.pnl.realized_pnl_usdt)}`, bot.pnl.realized_pnl_usdt >= 0 ? "var(--success)" : "var(--danger)"],
-                      ["未实现盈亏", `${bot.pnl.unrealized_pnl_usdt >= 0 ? "+" : ""}${fmtNum(bot.pnl.unrealized_pnl_usdt)}`, bot.pnl.unrealized_pnl_usdt >= 0 ? "var(--success)" : "var(--danger)"],
-                      ["今日成交", orderFills[bot.id] != null ? `${orderFills[bot.id]} 笔` : "—", undefined],
-                    ].map(([k, v, c]) => (
-                      <div key={k as string}>
-                        <div style={{ fontSize: 10, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.06em" }}>{k}</div>
-                        <div style={{ fontFamily: "var(--font-geist-mono)", fontSize: 12, fontWeight: 600, marginTop: 2, color: (c as string) ?? "var(--fg)" }}>{v}</div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* 底部：总盈亏 + 操作按钮组 */}
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, paddingTop: 12, borderTop: "1px solid rgba(51,65,85,0.4)", flexWrap: "wrap" }}>
-                    <div style={{ flex: 1, minWidth: 90 }}>
-                      <div style={{ fontSize: 10, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.06em" }}>总盈亏（已实现+未实现）</div>
-                      <div style={{ fontFamily: "var(--font-geist-mono)", fontSize: 14, fontWeight: 700, color: bot.pnl.realized_pnl_usdt + bot.pnl.unrealized_pnl_usdt >= 0 ? "var(--success)" : "var(--danger)" }}>
-                        {bot.pnl.realized_pnl_usdt + bot.pnl.unrealized_pnl_usdt >= 0 ? "+" : ""}
-                        {fmtNum(bot.pnl.realized_pnl_usdt + bot.pnl.unrealized_pnl_usdt)} USDT
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                      {bot.status === "active" && (
-                        <button className="btn btn-secondary" style={{ padding: "6px 14px", fontSize: 12 }} onClick={() => setPauseTarget(bot)}>暂停</button>
-                      )}
-                      {bot.status === "paused" && (
-                        <button className="btn btn-primary" style={{ padding: "6px 14px", fontSize: 12 }} onClick={() => setResumeTarget(bot)}>恢复</button>
-                      )}
-                      {bot.status === "stopped" && (
-                        <button
-                          className="btn btn-secondary"
-                          style={{ padding: "6px 14px", fontSize: 12 }}
-                          onClick={() => {
-                            if (sub && !sub.active) {
-                              setErr("订阅未开通或已过期，无法重新开启");
-                            } else {
-                              onStatus(bot, "active");
-                            }
+                <div key={bot.id}>
+                  <div
+                    className="bot-row"
+                    data-open={open}
+                    data-off={bot.status === "stopped"}
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={open}
+                    onClick={() => onExpand(bot)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onExpand(bot);
+                      }
+                    }}
+                  >
+                    <div className="bot-name">
+                      <div className="bot-name-top">
+                        <i
+                          className="bot-state-dot"
+                          style={{
+                            width: 6, height: 6, borderRadius: "50%", flex: "none", background: sm.color, boxShadow: `0 0 8px ${sm.color}`,
+                            animation: bot.status === "active" ? "saasPulse 2s infinite" : "none",
                           }}
-                        >
-                          重新开启
-                        </button>
-                      )}
-                      <button className="btn btn-secondary" style={{ padding: "6px 14px", fontSize: 12 }} onClick={() => openConfig(bot)}>修改配置</button>
-                      {!bot.paper && (
-                        <button
-                          className="btn btn-secondary"
-                          style={{ padding: "6px 14px", fontSize: 12 }}
-                          disabled={syncing === bot.id}
-                          onClick={() => onSync(bot)}
-                        >
-                          {syncing === bot.id ? "同步中…" : "同步持仓"}
-                        </button>
-                      )}
-                      <button className="btn btn-secondary" style={{ padding: "6px 14px", fontSize: 12 }} onClick={() => { setRating(5); setRatingMsg(""); setRatingComment(""); setRatingTarget(bot); }}>评价策略</button>
-                      {bot.paper && (
-                        <button
-                          className="btn btn-secondary"
-                          style={{ padding: "6px 14px", fontSize: 12 }}
-                          onClick={() => { setResetBalance(bot.paper_start_balance ?? 10000); setResetMsg(""); setResetTarget(bot); }}
-                        >
-                          重置模拟盘
-                        </button>
-                      )}
-                      <button className="btn btn-secondary" style={{ padding: "6px 14px", fontSize: 12 }} onClick={() => onExpand(bot)}>
-                        {expanded === bot.id ? "收起" : "详情"}
-                      </button>
-                      <button
-                        className="btn btn-secondary"
-                        style={{ padding: "6px 14px", fontSize: 12, color: "var(--danger)", borderColor: "rgba(239,68,68,0.4)" }}
-                        onClick={() => { setConfirmText(""); setDeleteTarget(bot); }}
-                      >
-                        删除
-                      </button>
+                        />
+                        <b>{bot.strategy_name}</b>
+                        {bot.paper && <span className="bot-tag">模拟盘</span>}
+                        <span className="bot-state bot-state-m">
+                          <i style={{ background: sm.color }} />
+                          {sm.label}
+                        </span>
+                      </div>
+                      <div className="bot-meta">
+                        #{String(bot.id).padStart(4, "0")} · {dir.text}
+                        {bot.paper && bot.free_balance != null ? ` · 余额 ${fmtNum(bot.free_balance)}` : ""}
+                      </div>
                     </div>
+
+                    <div className="bot-c-ex bot-num">
+                      <small>Exchange</small>
+                      {bot.exchange.toUpperCase()}
+                    </div>
+
+                    <div className="bot-c-lev bot-num">
+                      <small>Lev / Notional</small>
+                      {bot.leverage}× · {fmtNum(bot.pnl.total_notional_usdt)}
+                    </div>
+
+                    <div className="bot-c-unreal bot-num" style={{ textAlign: "right", color: bot.pnl.unrealized_pnl_usdt >= 0 ? "var(--success)" : "var(--danger)" }}>
+                      <small>Unrealized</small>
+                      {bot.pnl.unrealized_pnl_usdt >= 0 ? "+" : ""}{fmtNum(bot.pnl.unrealized_pnl_usdt)}
+                    </div>
+
+                    <div className="bot-c-real bot-num" style={{ textAlign: "right", color: bot.pnl.realized_pnl_usdt >= 0 ? "var(--success)" : "var(--danger)" }}>
+                      <small>Realized</small>
+                      {bot.pnl.realized_pnl_usdt >= 0 ? "+" : ""}{fmtNum(bot.pnl.realized_pnl_usdt)}
+                    </div>
+
+                    <div className="bot-c-state">
+                      <span className="bot-state">
+                        <i style={{ background: sm.color }} />
+                        {sm.label}
+                      </span>
+                    </div>
+
+                    <div className="bot-chev">{open ? "−" : "+"}</div>
                   </div>
 
-                  {/* 展开详情：持仓 + 最近订单（保留增强） */}
-                  {expanded === bot.id && (
-                    <div style={{ marginTop: 4, borderTop: "1px solid var(--rule)", paddingTop: 16 }}>
+                  {open && (
+                    <div className="bot-detail">
+                      <div className="bot-detail-sum">
+                        <div>
+                          <span>Total PnL · 总盈亏</span>
+                          <b style={{ color: total >= 0 ? "var(--success)" : "var(--danger)" }}>
+                            {total >= 0 ? "+" : ""}{fmtNum(total)} USDT
+                          </b>
+                        </div>
+                        <div>
+                          <span>Margin · 保证金模式</span>
+                          <b>{bot.margin_mode === "isolated" ? "逐仓" : "全仓"}</b>
+                        </div>
+                        <div>
+                          <span>Ratio · 跟单比例</span>
+                          <b>
+                            {bot.amount_mode === "fixed"
+                              ? `${fmtNum(bot.fixed_amount_usdt ?? 0)} USDT`
+                              : bot.amount_mode === "position_ratio"
+                                ? "按仓位比例"
+                                : `${bot.percent ?? 0}%`}
+                          </b>
+                        </div>
+                        <div>
+                          <span>Fills · 今日成交</span>
+                          <b>{orderFills[bot.id] != null ? `${orderFills[bot.id]} 笔` : "—"}</b>
+                        </div>
+                      </div>
+
+                      <div className="bot-actions">
+                        {bot.status === "active" && (
+                          <button className="btn btn-secondary" onClick={() => setPauseTarget(bot)}>暂停</button>
+                        )}
+                        {bot.status === "paused" && (
+                          <button className="btn btn-primary" onClick={() => setResumeTarget(bot)}>恢复</button>
+                        )}
+                        {bot.status === "stopped" && (
+                          <button
+                            className="btn btn-secondary"
+                            onClick={() => {
+                              if (sub && !sub.active) {
+                                setErr("订阅未开通或已过期，无法重新开启");
+                              } else {
+                                onStatus(bot, "active");
+                              }
+                            }}
+                          >
+                            重新开启
+                          </button>
+                        )}
+                        <button className="btn btn-secondary" onClick={() => openConfig(bot)}>修改配置</button>
+                        {!bot.paper && (
+                          <button className="btn btn-secondary" disabled={syncing === bot.id} onClick={() => onSync(bot)}>
+                            {syncing === bot.id ? "同步中…" : "同步持仓"}
+                          </button>
+                        )}
+                        <button className="btn btn-secondary" onClick={() => { setRating(5); setRatingMsg(""); setRatingComment(""); setRatingTarget(bot); }}>评价策略</button>
+                        {bot.paper && (
+                          <button className="btn btn-secondary" onClick={() => { setResetBalance(bot.paper_start_balance ?? 10000); setResetMsg(""); setResetTarget(bot); }}>
+                            重置模拟盘
+                          </button>
+                        )}
+                        <button
+                          className="btn btn-secondary"
+                          style={{ color: "var(--danger)", borderColor: "rgba(255,106,77,0.4)" }}
+                          onClick={() => { setConfirmText(""); setDeleteTarget(bot); }}
+                        >
+                          删除
+                        </button>
+                      </div>
+
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", margin: "14px 0 12px", flexWrap: "wrap" }}>
+                        <button className="btn btn-secondary" style={{ padding: "4px 12px", fontSize: 11.5 }} onClick={() => onLoadFunding(bot)}>
+                          {fundingLoading ? "查询中…" : "资金费流水"}
+                        </button>
+                        <span style={{ fontSize: 10.5, color: "var(--tertiary)" }}>
+                          同步持仓仅把交易所现有仓位归属到本机器人，不下单、不做反向开仓。
+                        </span>
+                      </div>
+
                       {loadingDetail ? (
-                        <div style={{ color: "var(--muted)", fontSize: 13 }}>加载中…</div>
+                        <div style={{ color: "var(--muted)", fontSize: 12 }}>加载中…</div>
                       ) : (
                         <>
-                        <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
-                          <button className="btn btn-secondary" style={{ padding: "4px 12px", fontSize: 12 }} onClick={() => onLoadFunding(bot)}>
-                            {fundingLoading ? "查询中…" : "资金费流水"}
-                          </button>
-                          <span style={{ fontSize: 11, color: "var(--tertiary)" }}>
-                            同步持仓仅把交易所现有仓位归属到本机器人，不下单、不做反向开仓。
-                          </span>
-                        </div>
-                        {funding && (
-                          <div style={{ marginBottom: 12, padding: 12, border: "1px solid var(--rule)", borderRadius: 8, background: "#070e1a" }}>
-                            {funding.note && <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 6 }}>{funding.note}</div>}
-                            {funding.items.length === 0 ? (
-                              <div style={{ fontSize: 12, color: "var(--muted)" }}>暂无资金费记录</div>
-                            ) : (
-                              funding.items.slice(0, 20).map((f, idx) => (
-                                <div key={`${f.symbol}-${idx}`} style={{ display: "flex", justifyContent: "space-between", fontSize: 12, padding: "4px 0", borderBottom: "1px solid var(--rule)" }}>
-                                  <span>{f.symbol}</span>
-                                  <span style={{ color: f.amount >= 0 ? "var(--success)" : "var(--danger)" }}>{f.amount >= 0 ? "+" : ""}{f.amount.toFixed(4)} {f.asset}</span>
-                                  <span style={{ color: "var(--muted)" }}>{f.time ? new Date(f.time).toLocaleString("zh-CN") : "—"}</span>
-                                </div>
-                              ))
-                            )}
-                          </div>
-                        )}
-                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 20 }}>
-                          <div>
-                            <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>当前持仓</div>
-                            {positions.length === 0 ? (
-                              <div style={{ color: "var(--muted)", fontSize: 12 }}>暂无持仓</div>
-                            ) : (
-                              positions.map((p) => (
-                                <div key={p.symbol} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12, padding: "6px 0", borderBottom: "1px solid var(--rule)" }}>
-                                  <span>{p.symbol} <span style={{ color: p.side === "long" ? "var(--success)" : "var(--danger)" }}>{p.side === "long" ? "多" : "空"}</span></span>
-                                  <span>{p.qty} @ {p.entry_price} · 标记 {p.mark_price} · 名义 {fmtNum(p.notional_usdt)}</span>
-                                  <span style={{ color: p.unrealized_pnl >= 0 ? "var(--success)" : "var(--danger)" }}>{p.unrealized_pnl.toFixed(2)}</span>
-                                </div>
-                              ))
-                            )}
-                          </div>
-                          <div>
-                            <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>最近订单</div>
-                            {orders.length === 0 ? (
-                              <div style={{ color: "var(--muted)", fontSize: 12 }}>暂无订单</div>
-                            ) : (
-                              orders.map((o) => (
-                                <div key={o.id} style={{ fontSize: 12, padding: "6px 0", borderBottom: "1px solid var(--rule)" }}>
-                                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                                    <span style={{ whiteSpace: "nowrap" }}>{localDateTime(o.created_at ?? o.executed_at)}</span>
-                                    <span style={{ color: "var(--muted)", whiteSpace: "nowrap" }}>{o.symbol ? `${o.symbol} · ` : ""}{o.action.toUpperCase()} 成交 {o.filled_qty ?? 0}/{o.qty}</span>
-                                    {o.status === "filled" ? (
-                                      <span>成交 ({o.latency_ms}ms)</span>
-                                    ) : (
-                                      <button
-                                        className="btn btn-secondary"
-                                        style={{ padding: "2px 8px", fontSize: 11, color: "var(--danger)", borderColor: "rgba(239,68,68,0.4)", whiteSpace: "nowrap" }}
-                                        onClick={() => setFailDetail(o)}
-                                      >
-                                        失败 · 查看原因
-                                      </button>
+                          {funding && (
+                            <div style={{ marginBottom: 14, padding: 12, border: "1px solid var(--rule)" }}>
+                              {funding.note && <div style={{ fontSize: 11.5, color: "var(--muted)", marginBottom: 6 }}>{funding.note}</div>}
+                              {funding.items.length === 0 ? (
+                                <div style={{ fontSize: 11.5, color: "var(--muted)" }}>暂无资金费记录</div>
+                              ) : (
+                                funding.items.slice(0, 20).map((f, idx) => (
+                                  <div key={`${f.symbol}-${idx}`} style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, padding: "4px 0", borderBottom: "1px solid var(--rule-soft)" }}>
+                                    <span>{f.symbol}</span>
+                                    <span style={{ color: f.amount >= 0 ? "var(--success)" : "var(--danger)" }}>{f.amount >= 0 ? "+" : ""}{f.amount.toFixed(4)} {f.asset}</span>
+                                    <span style={{ color: "var(--muted)" }}>{f.time ? new Date(f.time).toLocaleString("zh-CN") : "—"}</span>
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          )}
+
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 24 }}>
+                            <div>
+                              <div style={{ fontSize: 8.5, fontFamily: "var(--font-geist-mono)", letterSpacing: "0.16em", textTransform: "uppercase", color: "var(--tertiary)", marginBottom: 6, paddingBottom: 6, borderBottom: "1px solid var(--rule)" }}>当前持仓</div>
+                              {positions.length === 0 ? (
+                                <div style={{ color: "var(--muted)", fontSize: 11.5, paddingTop: 6 }}>暂无持仓</div>
+                              ) : (
+                                positions.map((p) => (
+                                  <div key={p.symbol} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 11.5, padding: "7px 0", borderBottom: "1px solid var(--rule-soft)" }}>
+                                    <span>{p.symbol} <span style={{ color: p.side === "long" ? "var(--success)" : "var(--danger)" }}>{p.side === "long" ? "多" : "空"}</span></span>
+                                    <span style={{ color: "var(--muted)" }}>{p.qty} @ {p.entry_price} · 标记 {p.mark_price} · 名义 {fmtNum(p.notional_usdt)}</span>
+                                    <span style={{ color: p.unrealized_pnl >= 0 ? "var(--success)" : "var(--danger)" }}>{p.unrealized_pnl.toFixed(2)}</span>
+                                  </div>
+                                ))
+                              )}
+                            </div>
+
+                            <div>
+                              <div style={{ fontSize: 8.5, fontFamily: "var(--font-geist-mono)", letterSpacing: "0.16em", textTransform: "uppercase", color: "var(--tertiary)", marginBottom: 6, paddingBottom: 6, borderBottom: "1px solid var(--rule)" }}>最近订单</div>
+                              <div className="order-scroll" style={{ maxHeight: 320, overflowY: "auto", scrollbarWidth: "thin", marginRight: -6, paddingRight: 6 }}>
+                              {orders.length === 0 ? (
+                                <div style={{ color: "var(--muted)", fontSize: 11.5, paddingTop: 6 }}>暂无订单</div>
+                              ) : (
+                                orders.map((o) => (
+                                  <div key={o.id} style={{ fontSize: 11.5, padding: "7px 0", borderBottom: "1px solid var(--rule-soft)" }}>
+                                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                                      <span style={{ whiteSpace: "nowrap", color: "var(--muted)", fontFamily: "var(--font-geist-mono)", fontSize: 10.5 }}>{localDateTime(o.created_at ?? o.executed_at)}</span>
+                                      <span style={{ color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{o.symbol ? `${o.symbol} · ` : ""}{o.action.toUpperCase()} 成交 {o.filled_qty ?? 0}/{o.qty}</span>
+                                      {o.status === "filled" ? (
+                                        <span style={{ whiteSpace: "nowrap" }}>成交 ({o.latency_ms}ms)</span>
+                                      ) : (
+                                        <button
+                                          className="btn btn-secondary"
+                                          style={{ padding: "2px 8px", fontSize: 10.5, color: "var(--danger)", borderColor: "rgba(255,106,77,0.4)", whiteSpace: "nowrap" }}
+                                          onClick={() => setFailDetail(o)}
+                                        >
+                                          失败 · 查看原因
+                                        </button>
+                                      )}
+                                    </div>
+                                    {o.status === "failed" && (
+                                      <div style={{ color: "var(--danger)", marginTop: 4, lineHeight: 1.6, opacity: 0.9, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 1, WebkitBoxOrient: "vertical" }}>
+                                        失败: {o.fail_reason || o.failure_category || "?"}
+                                      </div>
+                                    )}
+                                    {o.timeline && o.timeline.length > 0 && (
+                                      <div style={{ marginTop: 3, display: "flex", flexWrap: "nowrap", gap: 4, alignItems: "center", fontSize: 10, overflow: "hidden" }}>
+                                        {o.timeline.map((t, idx) => (
+                                          <span key={t.stage} style={{ color: t.status === "failed" ? "var(--danger)" : "var(--tertiary)", whiteSpace: "nowrap" }}>
+                                            {t.label}
+                                            {t.at ? ` ${new Date(t.at).toLocaleTimeString("zh-CN", { hour12: false })}` : ""}
+                                            {idx < o.timeline!.length - 1 ? " →" : ""}
+                                          </span>
+                                        ))}
+                                      </div>
                                     )}
                                   </div>
-                                  {o.status === "failed" && (
-                                    <div style={{ color: "var(--danger)", marginTop: 4, wordBreak: "break-word", lineHeight: 1.6, opacity: 0.9 }}>
-                                      失败: {o.fail_reason || o.failure_category || "?"}
-                                    </div>
-                                  )}
-                                  {o.timeline && o.timeline.length > 0 && (
-                                    <div style={{ marginTop: 4, display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center", fontSize: 11 }}>
-                                      {o.timeline.map((t, idx) => (
-                                        <span key={t.stage} style={{ color: t.status === "failed" ? "var(--danger)" : "var(--tertiary)" }}>
-                                          {t.label}
-                                          {t.at ? ` ${new Date(t.at).toLocaleTimeString("zh-CN", { hour12: false })}` : ""}
-                                          {idx < o.timeline!.length - 1 ? " →" : ""}
-                                        </span>
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-                              ))
-                            )}
+                                ))
+                              )}
+                              </div>
+                            </div>
                           </div>
-                        </div>
                         </>
                       )}
                     </div>
@@ -613,18 +642,7 @@ export default function MyBotsPage() {
               );
             })}
 
-            {/* 空态引导卡（网格尾部） */}
-            <Link
-              href="/strategies"
-              style={{
-                border: "1px dashed var(--rule)", borderRadius: 10, minHeight: 180, display: "flex", flexDirection: "column",
-                alignItems: "center", justifyContent: "center", gap: 10, textDecoration: "none", color: "var(--muted)",
-              }}
-            >
-              <div style={{ width: 48, height: 48, borderRadius: "50%", border: "1px dashed var(--tertiary)", display: "grid", placeItems: "center", fontSize: 20 }}>＋</div>
-              <div style={{ fontSize: 13, fontWeight: 600, color: "var(--fg)" }}>开启新的跟单</div>
-              <div style={{ fontSize: 11 }}>从策略广场挑选策略，一键跟单</div>
-            </Link>
+            <Link href="/strategies" className="home-bot-add">＋ 新增跟单 · 从策略广场选择策略</Link>
           </div>
         )}
       </div>
@@ -632,10 +650,10 @@ export default function MyBotsPage() {
       {/* 暂停确认弹窗（非破坏性说明） */}
       {pauseTarget && (
         <div
-          style={{ position: "fixed", inset: 0, background: "rgba(7,14,26,0.8)", backdropFilter: "blur(4px)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
+          style={{ position: "fixed", inset: 0, background: "rgba(11,10,8,0.8)", backdropFilter: "blur(4px)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
           onClick={(e) => { if (e.target === e.currentTarget) setPauseTarget(null); }}
         >
-          <div style={{ width: 480, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid var(--rule)", borderRadius: 10, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ width: 480, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid var(--rule)", borderRadius: 0, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ fontSize: 16, fontWeight: 700 }}>暂停跟单机器人？</div>
               <button className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setPauseTarget(null)}>✕</button>
@@ -643,7 +661,7 @@ export default function MyBotsPage() {
             <div style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.8 }}>
               <strong style={{ color: "var(--fg)" }}>{pauseTarget.strategy_name}</strong> 暂停后不再开新仓，<strong style={{ color: "var(--fg)" }}>已有持仓不受影响，仍可平仓</strong>。可随时恢复。
             </div>
-            <div style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: 12, borderRadius: 6, background: "rgba(40,196,100,0.08)", border: "1px solid rgba(40,196,100,0.3)", fontSize: 12, color: "var(--success)" }}>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: 12, borderRadius: 0, background: "rgba(134,227,181,0.08)", border: "1px solid rgba(134,227,181,0.3)", fontSize: 12, color: "var(--success)" }}>
               <span>✓</span>
               <span>暂停为非破坏性操作，持仓与收益均保留</span>
             </div>
@@ -658,10 +676,10 @@ export default function MyBotsPage() {
       {/* 恢复确认弹窗（校验订阅/API/风控说明） */}
       {resumeTarget && (
         <div
-          style={{ position: "fixed", inset: 0, background: "rgba(7,14,26,0.8)", backdropFilter: "blur(4px)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
+          style={{ position: "fixed", inset: 0, background: "rgba(11,10,8,0.8)", backdropFilter: "blur(4px)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
           onClick={(e) => { if (e.target === e.currentTarget) setResumeTarget(null); }}
         >
-          <div style={{ width: 480, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid rgba(234,179,8,0.4)", borderRadius: 10, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ width: 480, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid rgba(232,180,90,0.4)", borderRadius: 0, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ fontSize: 16, fontWeight: 700 }}>恢复跟单机器人？</div>
               <button className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setResumeTarget(null)}>✕</button>
@@ -669,7 +687,7 @@ export default function MyBotsPage() {
             <div style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.8 }}>
               <strong style={{ color: "var(--fg)" }}>{resumeTarget.strategy_name}</strong> 恢复后将立即重新同步信号并开始跟单。
             </div>
-            <div style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: 12, borderRadius: 6, background: "rgba(234,179,8,0.08)", border: "1px solid rgba(234,179,8,0.3)", fontSize: 12, color: "var(--warning)" }}>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: 12, borderRadius: 0, background: "rgba(232,180,90,0.08)", border: "1px solid rgba(232,180,90,0.3)", fontSize: 12, color: "var(--warning)" }}>
               <span>⚠</span>
               <span>恢复前将校验：订阅状态 · API 权限 · 风控白名单</span>
             </div>
@@ -684,10 +702,10 @@ export default function MyBotsPage() {
       {/* M6 修改机器人配置（含固定金额/比例） */}
       {configTarget && (
         <div
-          style={{ position: "fixed", inset: 0, background: "rgba(7,14,26,0.85)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
+          style={{ position: "fixed", inset: 0, background: "rgba(11,10,8,0.85)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
           onClick={(e) => { if (e.target === e.currentTarget) setConfigTarget(null); }}
         >
-          <div style={{ width: 460, maxWidth: "92vw", maxHeight: "88vh", overflowY: "auto", background: "var(--surface-overlay)", border: "1px solid var(--rule)", borderRadius: 10, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ width: 460, maxWidth: "92vw", maxHeight: "88vh", overflowY: "auto", background: "var(--surface-overlay)", border: "1px solid var(--rule)", borderRadius: 0, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ fontSize: 16, fontWeight: 700 }}>修改「{configTarget.strategy_name}」配置</div>
               <button className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setConfigTarget(null)}>✕</button>
@@ -736,7 +754,7 @@ export default function MyBotsPage() {
               <label className="label">单笔最大名义价值（USDT）</label>
               <input className="input" type="number" min={1} value={cfgForm.max_total_position_usdt} onChange={(e) => setCfgForm({ ...cfgForm, max_total_position_usdt: Number(e.target.value) })} />
             </div>
-            <div style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: 12, borderRadius: 6, background: "rgba(234,179,8,0.08)", border: "1px solid rgba(234,179,8,0.3)", fontSize: 12, color: "var(--warning)" }}>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: 12, borderRadius: 0, background: "rgba(232,180,90,0.08)", border: "1px solid rgba(232,180,90,0.3)", fontSize: 12, color: "var(--warning)" }}>
               <span>⚠</span>
               <span>修改杠杆/保证金模式将同步至交易所，已有持仓不追溯</span>
             </div>
@@ -752,10 +770,10 @@ export default function MyBotsPage() {
       {/* 策略评分/评价 */}
       {ratingTarget && (
         <div
-          style={{ position: "fixed", inset: 0, background: "rgba(7,14,26,0.85)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
+          style={{ position: "fixed", inset: 0, background: "rgba(11,10,8,0.85)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
           onClick={(e) => { if (e.target === e.currentTarget) setRatingTarget(null); }}
         >
-          <div style={{ width: 440, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid var(--rule)", borderRadius: 10, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ width: 440, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid var(--rule)", borderRadius: 0, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ fontSize: 16, fontWeight: 700 }}>评价「{ratingTarget.strategy_name}」</div>
               <button className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setRatingTarget(null)}>✕</button>
@@ -768,7 +786,7 @@ export default function MyBotsPage() {
                     key={n}
                     type="button"
                     onClick={() => setRating(n)}
-                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: 24, color: n <= rating ? "#facc15" : "var(--tertiary)" }}
+                    style={{ background: "none", border: "none", cursor: "pointer", fontSize: 24, color: n <= rating ? "#e8b45a" : "var(--tertiary)" }}
                     aria-label={`${n} 星`}
                   >★</button>
                 ))}
@@ -790,10 +808,10 @@ export default function MyBotsPage() {
       {/* 模拟盘重置：清空持仓快照，可指定新的初始资金 */}
       {resetTarget && (
         <div
-          style={{ position: "fixed", inset: 0, background: "rgba(7,14,26,0.85)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
+          style={{ position: "fixed", inset: 0, background: "rgba(11,10,8,0.85)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
           onClick={(e) => { if (e.target === e.currentTarget) setResetTarget(null); }}
         >
-          <div style={{ width: 440, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid var(--rule)", borderRadius: 10, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ width: 440, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid var(--rule)", borderRadius: 0, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ fontSize: 16, fontWeight: 700 }}>重置「{resetTarget.strategy_name}」模拟盘？</div>
               <button className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setResetTarget(null)}>✕</button>
@@ -817,10 +835,10 @@ export default function MyBotsPage() {
       {/* M6 删除机器人：双重确认（需输入机器人名称） */}
       {deleteTarget && (
         <div
-          style={{ position: "fixed", inset: 0, background: "rgba(7,14,26,0.85)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
+          style={{ position: "fixed", inset: 0, background: "rgba(11,10,8,0.85)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
           onClick={(e) => { if (e.target === e.currentTarget) { setDeleteTarget(null); setConfirmText(""); } }}
         >
-          <div style={{ width: 440, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid rgba(239,68,68,0.4)", borderRadius: 10, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ width: 440, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid rgba(255,106,77,0.4)", borderRadius: 0, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ fontSize: 16, fontWeight: 700, color: "var(--danger)" }}>删除跟单机器人？</div>
               <button className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => { setDeleteTarget(null); setConfirmText(""); }}>✕</button>
@@ -854,10 +872,10 @@ export default function MyBotsPage() {
       {/* 失败订单详情弹窗：完整错误信息 */}
       {failDetail && (
         <div
-          style={{ position: "fixed", inset: 0, background: "rgba(7,14,26,0.85)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
+          style={{ position: "fixed", inset: 0, background: "rgba(11,10,8,0.85)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}
           onClick={(e) => { if (e.target === e.currentTarget) setFailDetail(null); }}
         >
-          <div style={{ width: 460, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid rgba(239,68,68,0.4)", borderRadius: 10, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ width: 460, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid rgba(255,106,77,0.4)", borderRadius: 0, boxShadow: "0 16px 48px rgba(0,0,0,0.45)", padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ fontSize: 16, fontWeight: 700, color: "var(--danger)" }}>订单执行失败</div>
               <button className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setFailDetail(null)}>✕</button>

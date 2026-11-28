@@ -152,11 +152,11 @@ export default function WithdrawPage() {
           </div>
         </div>
 
-        {msg && <div style={{ background: "rgba(22,163,74,0.1)", border: "1px solid rgba(22,163,74,0.4)", color: "#4ade80", borderRadius: 6, padding: "10px 14px", fontSize: 13, marginBottom: 16 }}>{msg}</div>}
+        {msg && <div className="alert-ok">{msg}</div>}
         {err && <div className="error-box">{err}</div>}
 
         {/* 双栏布局 */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(440px, 1fr))", gap: 24, alignItems: "start" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(440px, 100%), 1fr))", gap: 24, alignItems: "start" }}>
           {/* 左：提现表单 */}
           <div className="panel">
             <div className="panel-hdr">
@@ -164,18 +164,19 @@ export default function WithdrawPage() {
               <span className="panel-sub">最低 {minUsdt} U · 手续费 {feeUsdt} U</span>
             </div>
 
-            {/* 余额卡（30px 数字 + 全部提取） */}
+            {/* 余额条（30px 等宽数字 + 全部提取） */}
             <div
               style={{
-                display: "flex", alignItems: "center", justifyContent: "space-between", padding: 16,
-                borderRadius: 10, border: "1px solid rgba(0,212,170,0.35)",
-                background: "linear-gradient(135deg, rgba(0,212,170,0.07), var(--surface))",
+                display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 16,
+                padding: "16px 0 18px", borderTop: "1px solid var(--rule)", borderBottom: "1px solid var(--rule)",
               }}
             >
               <div>
-                <div style={{ fontSize: 12, color: "var(--muted)" }}>可提现余额</div>
-                <div style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 30, fontWeight: 700, fontVariantNumeric: "tabular-nums", marginTop: 2 }}>
-                  {available.toFixed(2)} <span style={{ fontSize: 13, color: "var(--muted)", fontWeight: 400 }}>USDT</span>
+                <div style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 8.5, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--tertiary)", marginBottom: 8 }}>
+                  Available · 可提现余额
+                </div>
+                <div style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 30, fontWeight: 500, letterSpacing: "-0.04em", lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>
+                  {available.toFixed(2)} <em style={{ fontStyle: "normal", fontSize: 9, color: "var(--tertiary)", marginLeft: 4 }}>USDT</em>
                 </div>
               </div>
               <button className="btn btn-secondary" style={{ height: 28, padding: "0 12px", fontSize: 12 }} onClick={() => { setAmount(String(available)); setErr(""); }}>
@@ -211,9 +212,8 @@ export default function WithdrawPage() {
                     onClick={() => { setNetwork(n.key); setAddress(""); setErr(""); }}
                     style={{
                       border: network === n.key ? "1px solid var(--accent)" : "1px solid var(--rule)",
-                      borderRadius: 6, padding: 12, cursor: "pointer", display: "flex", flexDirection: "column", gap: 2,
-                      transition: "all .2s", background: network === n.key ? "rgba(0,212,170,0.08)" : "#070e1a",
-                      boxShadow: network === n.key ? "0 0 0 3px rgba(0,212,170,0.12)" : undefined,
+                      borderRadius: 0, padding: "10px 12px", cursor: "pointer", display: "flex", flexDirection: "column", gap: 2,
+                      transition: "border-color .2s, background .2s", background: network === n.key ? "var(--accent-soft)" : "transparent",
                     }}
                   >
                     <span style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 12, fontWeight: 600, color: network === n.key ? "var(--accent)" : "var(--fg)" }}>{n.label}</span>
@@ -275,6 +275,7 @@ export default function WithdrawPage() {
               </div>
             ) : (
               <>
+                <div style={{ overflowX: "auto" }}>
                 <table className="ftx-table">
                   <thead>
                     <tr><th>单号</th><th className="num">金额</th><th>网络</th><th>状态</th></tr>
@@ -302,6 +303,7 @@ export default function WithdrawPage() {
                     })}
                   </tbody>
                 </table>
+                </div>
 
                 {/* 状态详情卡（按状态着色） */}
                 <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 16 }}>
@@ -315,9 +317,9 @@ export default function WithdrawPage() {
                         key={wd.id}
                         onClick={() => setExpandedId(detailOpen ? null : wd.id)}
                         style={{
-                          border: isRejected ? "1px solid rgba(239,68,68,0.3)" : isPaid ? "1px solid rgba(40,196,100,0.3)" : "1px solid var(--rule)",
+                          border: isRejected ? "1px solid color-mix(in srgb, var(--danger) 30%, transparent)" : isPaid ? "1px solid color-mix(in srgb, var(--success) 30%, transparent)" : "1px solid var(--rule)",
                           borderRadius: 6, padding: 12, cursor: "pointer",
-                          background: isRejected ? "rgba(239,68,68,0.04)" : isPaid ? "rgba(40,196,100,0.04)" : undefined,
+                          background: isRejected ? "color-mix(in srgb, var(--danger) 5%, transparent)" : isPaid ? "color-mix(in srgb, var(--success) 5%, transparent)" : undefined,
                         }}
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
@@ -363,7 +365,7 @@ export default function WithdrawPage() {
       {/* 提交前二次确认弹窗 */}
       {confirmOpen && (
         <div
-          style={{ position: "fixed", inset: 0, background: "rgba(7,14,26,0.75)", backdropFilter: "blur(4px)", zIndex: 500, display: "flex", alignItems: "center", justifyContent: "center" }}
+          style={{ position: "fixed", inset: 0, background: "rgba(11,10,8,0.75)", backdropFilter: "blur(4px)", zIndex: 500, display: "flex", alignItems: "center", justifyContent: "center" }}
           onClick={() => setConfirmOpen(false)}
         >
           <div
@@ -404,7 +406,7 @@ export default function WithdrawPage() {
       {/* 提现单详情弹窗（GET /v1/withdrawals/{id}） */}
       {detail && (
         <div
-          style={{ position: "fixed", inset: 0, background: "rgba(7,14,26,0.8)", backdropFilter: "blur(4px)", zIndex: 500, display: "flex", alignItems: "center", justifyContent: "center" }}
+          style={{ position: "fixed", inset: 0, background: "rgba(11,10,8,0.8)", backdropFilter: "blur(4px)", zIndex: 500, display: "flex", alignItems: "center", justifyContent: "center" }}
           onClick={() => setDetail(null)}
         >
           <div

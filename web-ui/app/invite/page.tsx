@@ -99,7 +99,7 @@ export default function InvitePage() {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
     // 装饰圆环
-    ctx.strokeStyle = "rgba(0,212,170,0.25)";
+    ctx.strokeStyle = "rgba(255,77,28,0.25)";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(W - 60, 70, 110, 0, Math.PI * 2);
@@ -108,16 +108,16 @@ export default function InvitePage() {
     ctx.arc(50, H - 80, 80, 0, Math.PI * 2);
     ctx.stroke();
     // 标题
-    ctx.fillStyle = "#00d4aa";
+    ctx.fillStyle = "#ff4d1c";
     ctx.font = "700 34px 'PingFang SC','Microsoft YaHei',sans-serif";
     ctx.textAlign = "center";
     ctx.fillText("OmniAlpha · Alpha 一直在被捕获", W / 2, 110);
-    ctx.fillStyle = "#f1f5f9";
+    ctx.fillStyle = "#f2ede3";
     ctx.font = "500 18px 'PingFang SC','Microsoft YaHei',sans-serif";
     ctx.fillText(`好友注册即享 ${cfg.referral.reward_pct}% 返佣奖励`, W / 2, 158);
     // 邀请码框
-    ctx.fillStyle = "rgba(0,212,170,0.12)";
-    ctx.strokeStyle = "#00d4aa";
+    ctx.fillStyle = "rgba(255,77,28,0.12)";
+    ctx.strokeStyle = "#ff4d1c";
     ctx.lineWidth = 2;
     const boxW = 300;
     const boxH = 96;
@@ -127,14 +127,14 @@ export default function InvitePage() {
     ctx.roundRect(bx, by, boxW, boxH, 14);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = "#94a3b8";
+    ctx.fillStyle = "#a39b8f";
     ctx.font = "400 14px 'PingFang SC','Microsoft YaHei',sans-serif";
     ctx.fillText("我的专属邀请码", W / 2, by + 32);
-    ctx.fillStyle = "#00d4aa";
+    ctx.fillStyle = "#ff4d1c";
     ctx.font = "800 40px monospace";
     ctx.fillText(code || "······", W / 2, by + 74);
     // 说明
-    ctx.fillStyle = "#94a3b8";
+    ctx.fillStyle = "#a39b8f";
     ctx.font = "400 14px 'PingFang SC','Microsoft YaHei',sans-serif";
     ctx.fillText("注册时填写邀请码，好友购买套餐后您获得奖励", W / 2, H - 90);
     ctx.fillText(`奖励核实期 ${cfg.referral.verify_hours}h · 风控场景 ${cfg.referral.abuse_verify_hours}h`, W / 2, H - 62);
@@ -247,9 +247,10 @@ export default function InvitePage() {
         {/* 邀请 Hero：大标题 + 奖励比例徽章 + 邀请码 code-box + 分享/海报 */}
         <div
           style={{
-            position: "relative", borderRadius: 10, overflow: "hidden", border: "1px solid var(--rule)",
-            background: "linear-gradient(135deg, rgba(0,212,170,0.09), rgba(17,29,53,0.6))",
-            padding: 28, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 24,
+            position: "relative", borderRadius: 0, overflow: "hidden",
+            borderTop: "1px solid var(--rule)", borderBottom: "1px solid var(--rule)",
+            background: "transparent",
+            padding: "30px 0", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 32,
             marginBottom: 24, flexWrap: "wrap",
           }}
         >
@@ -261,8 +262,9 @@ export default function InvitePage() {
             <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
               <span
                 style={{
-                  padding: "8px 20px", borderRadius: 6, background: "rgba(0,212,170,0.15)",
-                  border: "1px solid rgba(0,212,170,0.4)", fontSize: 22, fontWeight: 700, color: "var(--accent)",
+                  padding: "6px 16px", borderRadius: 0, background: "var(--accent-soft)",
+                  border: "1px solid rgba(255,77,28,0.45)", fontSize: 22, fontWeight: 700, color: "var(--accent)",
+                  fontFamily: "var(--font-geist-mono), monospace",
                 }}
               >
                 {cfg.referral.reward_pct}%
@@ -273,9 +275,9 @@ export default function InvitePage() {
               </div>
             </div>
           </div>
-          <div style={{ position: "relative", zIndex: 1, display: "flex", flexDirection: "column", gap: 12, minWidth: 340, flex: 1, maxWidth: 440 }}>
+          <div style={{ position: "relative", zIndex: 1, display: "flex", flexDirection: "column", gap: 12, flex: "1 1 300px", minWidth: 0, maxWidth: 440 }}>
             <div style={{ fontSize: 12, color: "var(--muted)" }}>我的专属邀请码</div>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, padding: 16, borderRadius: 10, background: "#070e1a", border: "1px dashed #009a7a" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderRadius: 0, background: "transparent", border: "1px solid var(--rule)" }}>
               <span style={{ flex: 1, textAlign: "center", fontFamily: "var(--font-geist-mono), monospace", fontSize: 20, fontWeight: 600, letterSpacing: 3, color: "var(--fg)" }}>
                 {code || "······"}
               </span>
@@ -306,7 +308,7 @@ export default function InvitePage() {
         </div>
 
         {/* 双栏：核实时间轴 + 收益趋势 */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(430px, 1fr))", gap: 24, marginBottom: 24 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(430px, 100%), 1fr))", gap: 24, marginBottom: 24 }}>
           {/* 奖励核实时间轴 */}
           <div className="panel">
             <div className="panel-hdr">
@@ -317,7 +319,7 @@ export default function InvitePage() {
               {/* 步骤 1：下级订阅成功 */}
               <div style={{ display: "flex", gap: 16, position: "relative", paddingBottom: 16 }}>
                 <div style={{ position: "absolute", left: 11, top: 24, bottom: 0, width: 1, background: "var(--rule)" }} />
-                <div style={{ width: 24, height: 24, borderRadius: "50%", border: "2px solid var(--success)", background: "rgba(22,163,74,0.15)", color: "var(--success)", display: "grid", placeItems: "center", flexShrink: 0, zIndex: 1, fontSize: 10 }}>
+                <div style={{ width: 24, height: 24, borderRadius: "50%", border: "2px solid var(--success)", background: "rgba(134,227,181,0.15)", color: "var(--success)", display: "grid", placeItems: "center", flexShrink: 0, zIndex: 1, fontSize: 10 }}>
                   ✓
                 </div>
                 <div style={{ flex: 1, paddingTop: 2 }}>
@@ -341,9 +343,9 @@ export default function InvitePage() {
                 <div
                   style={{
                     width: 24, height: 24, borderRadius: "50%", border: step2Active ? "2px solid var(--accent)" : "2px solid var(--rule)",
-                    background: step2Active ? "rgba(0,212,170,0.15)" : "var(--surface)",
+                    background: step2Active ? "rgba(255,77,28,0.15)" : "var(--surface)",
                     color: step2Active ? "var(--accent)" : "var(--muted)",
-                    boxShadow: step2Active ? "0 0 0 4px rgba(0,212,170,0.1)" : undefined,
+                    boxShadow: step2Active ? "0 0 0 4px rgba(255,77,28,0.1)" : undefined,
                     display: "grid", placeItems: "center", flexShrink: 0, zIndex: 1, fontSize: 10,
                   }}
                 >
@@ -369,12 +371,12 @@ export default function InvitePage() {
                       : "核实期内下级退款则奖励取消 · 通过后自动转入可提现余额"}
                   </div>
                   {step2Active && (
-                    <div style={{ height: 6, background: "#070e1a", borderRadius: 999, overflow: "hidden", marginTop: 8 }}>
+                    <div style={{ height: 6, background: "var(--bg-2)", borderRadius: 999, overflow: "hidden", marginTop: 8 }}>
                       <div
                         style={{
                           height: "100%", borderRadius: 999, transition: "width .6s ease",
                           background: latestStatus === "frozen"
-                            ? "linear-gradient(90deg, var(--warning), #facc15)"
+                            ? "linear-gradient(90deg, var(--warning), #e8b45a)"
                             : "linear-gradient(90deg, #009a7a, var(--accent))",
                           width: `${verifyPct}%`,
                         }}
@@ -389,7 +391,7 @@ export default function InvitePage() {
                 <div
                   style={{
                     width: 24, height: 24, borderRadius: "50%", border: step3Done ? "2px solid var(--success)" : "2px solid var(--rule)",
-                    background: step3Done ? "rgba(22,163,74,0.15)" : "var(--surface)",
+                    background: step3Done ? "rgba(134,227,181,0.15)" : "var(--surface)",
                     color: step3Done ? "var(--success)" : "var(--muted)",
                     display: "grid", placeItems: "center", flexShrink: 0, zIndex: 1, fontSize: 10,
                   }}
@@ -398,7 +400,7 @@ export default function InvitePage() {
                 </div>
                 <div style={{ flex: 1, paddingTop: 2 }}>
                   <div style={{ fontWeight: 600, fontSize: 14, display: "flex", alignItems: "center", gap: 8 }}>
-                    奖励到账 <span className="badge badge-muted">available</span>
+                    奖励到账 <span className="badge badge-ok">可提现</span>
                   </div>
                   <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>
                     核实通过 → 计入可提现余额 → 可申请提现（10U 起提）
@@ -411,8 +413,8 @@ export default function InvitePage() {
             {risk && (
               <div
                 style={{
-                  marginTop: 16, padding: 12, borderRadius: 6, border: "1px solid rgba(234,179,8,0.3)",
-                  background: "rgba(234,179,8,0.06)", fontSize: 12, color: "var(--warning)", lineHeight: 1.6,
+                  marginTop: 16, padding: 12, borderRadius: 6, border: "1px solid rgba(232,180,90,0.3)",
+                  background: "rgba(232,180,90,0.06)", fontSize: 12, color: "var(--warning)", lineHeight: 1.6,
                 }}
               >
                 ⚠ 检测到批量邀请行为，冻结奖励 {frozenTotal.toFixed(2)} U 已延长核实至 {cfg.referral.abuse_verify_hours}h
@@ -432,13 +434,13 @@ export default function InvitePage() {
                 ))}
               </div>
             </div>
-            <div style={{ height: 200, position: "relative", borderRadius: 6, overflow: "hidden", background: "#070e1a", border: "1px solid var(--rule)" }}>
+            <div style={{ height: 200, position: "relative", borderRadius: 6, overflow: "hidden", background: "var(--bg-2)", border: "1px solid var(--rule)" }}>
               {trend.totalV > 0 ? (
                 <svg viewBox="0 0 560 200" preserveAspectRatio="none" style={{ width: "100%", height: "100%", display: "block" }}>
                   {/* 网格 */}
-                  <line x1="0" y1="50" x2="560" y2="50" stroke="rgba(51,65,85,0.35)" strokeWidth="1" strokeDasharray="3 5" />
-                  <line x1="0" y1="100" x2="560" y2="100" stroke="rgba(51,65,85,0.35)" strokeWidth="1" strokeDasharray="3 5" />
-                  <line x1="0" y1="150" x2="560" y2="150" stroke="rgba(51,65,85,0.35)" strokeWidth="1" strokeDasharray="3 5" />
+                  <line x1="0" y1="50" x2="560" y2="50" style={{ stroke: "var(--rule)" }} strokeWidth="1" strokeDasharray="3 5" />
+                  <line x1="0" y1="100" x2="560" y2="100" style={{ stroke: "var(--rule)" }} strokeWidth="1" strokeDasharray="3 5" />
+                  <line x1="0" y1="150" x2="560" y2="150" style={{ stroke: "var(--rule)" }} strokeWidth="1" strokeDasharray="3 5" />
                   {/* 柱状 */}
                   {trend.heights.map((v, i) => {
                     const y = barY(v);
@@ -451,13 +453,13 @@ export default function InvitePage() {
                         width={barW}
                         height={Math.max(2, chartH - y)}
                         rx={2}
-                        fill={isMax ? "var(--accent)" : "rgba(0,212,170,0.45)"}
-                        style={isMax ? { filter: "drop-shadow(0 0 6px rgba(0,212,170,0.4))" } : undefined}
+                        fill={isMax ? "var(--accent)" : "rgba(255,77,28,0.45)"}
+                        style={isMax ? { filter: "drop-shadow(0 0 6px rgba(255,77,28,0.4))" } : undefined}
                       />
                     );
                   })}
                   {/* 累计线 */}
-                  <path d={cumPath} fill="none" stroke="#40ffc5" strokeWidth="1.5" strokeDasharray="3 4" />
+                  <path d={cumPath} fill="none" style={{ stroke: "var(--secondary)" }} strokeWidth="1.5" strokeDasharray="3 4" />
                 </svg>
               ) : (
                 <div className="empty-state" style={{ minHeight: 200, border: "none" }}>
@@ -521,7 +523,7 @@ export default function InvitePage() {
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {RULES.map(([title, desc], i) => (
               <div key={i} style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
-                <span style={{ width: 24, height: 24, borderRadius: 4, background: "rgba(0,212,170,0.12)", color: "var(--accent)", display: "grid", placeItems: "center", fontFamily: "var(--font-geist-mono), monospace", fontSize: 11, fontWeight: 600, flexShrink: 0 }}>
+                <span style={{ width: 24, height: 24, borderRadius: 4, background: "rgba(255,77,28,0.12)", color: "var(--accent)", display: "grid", placeItems: "center", fontFamily: "var(--font-geist-mono), monospace", fontSize: 11, fontWeight: 600, flexShrink: 0 }}>
                   {i + 1}
                 </span>
                 <div>
@@ -539,7 +541,7 @@ export default function InvitePage() {
 
       {/* ★ M6 海报预览弹窗 */}
       {posterOpen && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(7,14,26,0.85)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div style={{ position: "fixed", inset: 0, background: "rgba(11,10,8,0.85)", zIndex: 999, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div style={{ width: 420, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid var(--rule)", borderRadius: 10, padding: 24, textAlign: "center" }}>
             <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 14 }}>邀请海报</div>
             <canvas ref={posterRef} width={600} height={800} style={{ width: "100%", height: "auto", borderRadius: 10, border: "1px solid var(--rule)" }} />

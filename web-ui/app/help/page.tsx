@@ -125,9 +125,9 @@ export default function HelpPage() {
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
             {STEPS.map((s, i) => (
-              <div key={s.title} style={{ border: "1px solid var(--rule)", borderRadius: 8, padding: 14, background: "#070e1a" }}>
+              <div key={s.title} style={{ border: "1px solid var(--rule)", borderRadius: 8, padding: 14, background: "var(--bg-2)" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                  <span style={{ width: 22, height: 22, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 11, fontWeight: 700, background: "rgba(0,212,170,0.12)", color: "var(--accent)" }}>{i + 1}</span>
+                  <span style={{ width: 22, height: 22, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 11, fontWeight: 700, background: "rgba(255,77,28,0.12)", color: "var(--accent)" }}>{i + 1}</span>
                   <span style={{ fontWeight: 600, fontSize: 13 }}>{s.title}</span>
                 </div>
                 <div style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.7 }}>{s.desc}</div>
@@ -222,7 +222,7 @@ export default function HelpPage() {
                   </div>
                   <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 6, lineHeight: 1.7 }}>{t.content}</div>
                   {t.reply && (
-                    <div style={{ fontSize: 12, color: "var(--accent)", marginTop: 6, padding: 8, borderRadius: 6, background: "rgba(0,212,170,0.06)" }}>
+                    <div style={{ fontSize: 12, color: "var(--accent)", marginTop: 6, padding: 8, borderRadius: 6, background: "rgba(255,77,28,0.06)" }}>
                       客服回复：{t.reply}
                     </div>
                   )}

@@ -173,7 +173,7 @@ export default function PaymentGuideModal({
                 </div>
               ))}
               {cur && (
-                <div style={{ marginTop: 8, padding: "10px 14px", borderRadius: 8, border: "1px solid rgba(0,212,170,0.35)", background: "rgba(0,212,170,0.06)", fontSize: 12 }}>
+                <div style={{ marginTop: 8, padding: "10px 14px", borderRadius: 8, border: "1px solid rgba(255,77,28,0.35)", background: "rgba(255,77,28,0.06)", fontSize: 12 }}>
                   当前订单网络 <b style={{ color: "var(--accent)" }}>{cur.label}</b>：{cur.tip}，需 {cur.conf} 个确认，预计 {cur.eta} 完成确认。
                 </div>
               )}
@@ -225,7 +225,7 @@ export default function PaymentGuideModal({
                     onClick={() => setFaqOpen(faqOpen === i ? null : i)}
                     style={{
                       width: "100%", textAlign: "left", padding: "12px 14px", cursor: "pointer",
-                      background: faqOpen === i ? "var(--surface-overlay, #162038)" : "transparent",
+                      background: faqOpen === i ? "var(--surface-overlay, #1b1712)" : "transparent",
                       border: "none", color: "var(--fg)", fontSize: 13, fontWeight: 600,
                       display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8,
                     }}
@@ -241,7 +241,7 @@ export default function PaymentGuideModal({
                 </div>
               ))}
               {supportEmail && (
-                <div style={{ marginTop: 4, padding: "10px 14px", borderRadius: 8, border: "1px solid rgba(0,212,170,0.3)", background: "rgba(0,212,170,0.05)", fontSize: 12, color: "var(--muted)" }}>
+                <div style={{ marginTop: 4, padding: "10px 14px", borderRadius: 8, border: "1px solid rgba(255,77,28,0.3)", background: "rgba(255,77,28,0.05)", fontSize: 12, color: "var(--muted)" }}>
                   人工协助邮箱：
                   <a href={`mailto:${supportEmail}`} style={{ color: "var(--accent)", textDecoration: "none" }}>{supportEmail}</a>
                 </div>

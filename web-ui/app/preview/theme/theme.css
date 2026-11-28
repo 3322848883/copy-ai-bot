@@ -1,0 +1,57 @@
+/* 主题舞台：A / F 实时切换 */
+.th-page { min-height: 100vh; }
+
+.th-switch {
+  position: fixed;
+  left: 18px;
+  bottom: 62px;
+  z-index: 4100;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: #fbfaf4;
+  border: 1px solid rgba(11, 10, 8, 0.22);
+  box-shadow: 0 6px 18px rgba(11, 10, 8, 0.18);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+.th-switch > span { padding: 0 8px; color: #8a857c; }
+.th-switch button {
+  padding: 7px 10px;
+  border: 0;
+  background: transparent;
+  color: #4a463f;
+  font-family: inherit;
+  font-size: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+.th-switch button:hover { color: #0b0a08; }
+.th-switch button[data-on="true"] { background: #ff4d0c; color: #fff; }
+
+/* 切换栏跟随主题：A 保持暗色朱砂，F 转为图纸浅色 */
+.th-stage[data-theme="A"] .pv-compare a[data-on="true"] {
+  background: #ff4d1c;
+  color: #170a05;
+}
+.th-stage[data-theme="F"] .pv-compare {
+  background: #f7f9fb;
+  border-color: rgba(14, 33, 54, 0.26);
+}
+.th-stage[data-theme="F"] .pv-compare-label { color: #8b98a6; }
+.th-stage[data-theme="F"] .pv-compare a { color: #5b6c7e; }
+.th-stage[data-theme="F"] .pv-compare a:hover { color: #0e2136; }
+.th-stage[data-theme="F"] .pv-compare a[data-on="true"] {
+  background: #ff4d0d;
+  color: #fff;
+}
+
+@media (max-width: 560px) {
+  .th-switch { left: 10px; bottom: 54px; font-size: 7.5px; letter-spacing: 0.06em; }
+  .th-switch > span { display: none; }
+  .th-switch button { padding: 6px 8px; }
+}

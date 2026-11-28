@@ -361,7 +361,7 @@ export default function NotificationSettingsPage() {
         </div>
 
         {msg && (
-          <div style={{ background: "rgba(22,163,74,0.1)", border: "1px solid rgba(22,163,74,0.4)", color: "#4ade80", borderRadius: 6, padding: "10px 14px", fontSize: 13, marginBottom: 16 }}>
+          <div className="alert-ok">
             {msg}
           </div>
         )}
@@ -505,7 +505,7 @@ export default function NotificationSettingsPage() {
                   <button className="btn btn-secondary" style={{ flex: 1, minWidth: 64, padding: "6px 10px", fontSize: 12 }} disabled={busy} onClick={() => onTest(c.id)}>发测试</button>
                   <button
                     className="btn btn-secondary"
-                    style={{ flex: 1, minWidth: 64, padding: "6px 10px", fontSize: 12, color: "var(--danger)", borderColor: "rgba(239,68,68,0.4)" }}
+                    style={{ flex: 1, minWidth: 64, padding: "6px 10px", fontSize: 12, color: "var(--danger)", borderColor: "rgba(255,106,77,0.4)" }}
                     disabled={busy}
                     onClick={() => onDelete(c.id)}
                   >

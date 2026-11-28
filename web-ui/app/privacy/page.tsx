@@ -8,10 +8,15 @@ export default function PrivacyPage() {
     <main style={{ minHeight: "100vh", position: "relative" }}>
       <div className="aurora" />
       <div className="grid-bg" />
-      <div style={{ maxWidth: 820, margin: "0 auto", padding: "48px 24px", position: "relative", zIndex: 1 }}>
+      <div className="page-wrap" style={{ maxWidth: 860 }}>
         <Link href="/" style={{ color: "var(--accent)", fontSize: 13, textDecoration: "none" }}>← 返回首页</Link>
-        <h1 style={{ fontSize: 26, fontWeight: 700, margin: "16px 0 8px" }}>隐私政策</h1>
-        <div style={{ color: "var(--muted)", fontSize: 12, marginBottom: 24 }}>更新日期：2026-08-15</div>
+        <div className="page-hdr" style={{ marginTop: 18, marginBottom: 24, alignItems: "flex-end" }}>
+          <div>
+            <div className="page-eyebrow">PRIVACY POLICY · 隐私政策</div>
+            <h1 className="page-title">隐私政策</h1>
+          </div>
+          <div style={{ color: "var(--muted)", fontSize: 12 }}>更新日期：2026-08-15</div>
+        </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 20, fontSize: 14, lineHeight: 1.8 }}>
           <section>
             <h2 style={{ fontSize: 16, fontWeight: 700, marginBottom: 8 }}>1. 我们收集哪些信息</h2>

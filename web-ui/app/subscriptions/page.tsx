@@ -92,7 +92,7 @@ export default function SubscriptionsPage() {
     QRCode.toDataURL(order.platform_address, {
       width: 176,
       margin: 1,
-      color: { dark: "#0a1628", light: "#ffffff" },
+      color: { dark: "#0b0a08", light: "#ffffff" },
       errorCorrectionLevel: "M",
     })
       .then((url) => alive && setQrDataUrl(url))
@@ -254,14 +254,14 @@ export default function SubscriptionsPage() {
           </div>
         </div>
 
-        {msg && <div style={{ background: "rgba(22,163,74,0.1)", border: "1px solid rgba(22,163,74,0.4)", color: "#4ade80", borderRadius: 6, padding: "10px 14px", fontSize: 13, marginBottom: 16 }}>{msg}</div>}
+        {msg && <div className="alert-ok">{msg}</div>}
         {err && <div className="error-box">{err}</div>}
 
         {/* 订阅状态卡 / 合作豁免卡 / G10 过期黄条 */}
         {sub?.active && sub.plan_id ? (
           <div
             className="panel"
-            style={{ marginBottom: 24, border: "1px solid var(--accent)", background: "rgba(0,212,170,0.05)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 24, flexWrap: "wrap" }}
+            style={{ marginBottom: 24, border: "1px solid var(--accent)", background: "rgba(255,77,28,0.05)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 24, flexWrap: "wrap" }}
           >
             <div style={{ flex: 1, minWidth: 260 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 8 }}>
@@ -289,7 +289,7 @@ export default function SubscriptionsPage() {
           /* ★ 合作归属免订阅：已绑定交易所邀请码 / 平台资源池主号下级 */
           <div
             className="panel"
-            style={{ marginBottom: 24, border: "1px solid var(--accent)", background: "rgba(0,212,170,0.05)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 24, flexWrap: "wrap" }}
+            style={{ marginBottom: 24, border: "1px solid var(--accent)", background: "rgba(255,77,28,0.05)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 24, flexWrap: "wrap" }}
           >
             <div style={{ flex: 1, minWidth: 260 }}>
               <div style={{ marginBottom: 8 }}>
@@ -312,7 +312,7 @@ export default function SubscriptionsPage() {
           /* ★ 交易所邀请码已提交，等待管理员复核（复核通过前不免订阅） */
           <div
             className="panel"
-            style={{ marginBottom: 24, border: "1px solid rgba(234,179,8,0.4)", background: "rgba(234,179,8,0.05)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 24, flexWrap: "wrap" }}
+            style={{ marginBottom: 24, border: "1px solid rgba(232,180,90,0.4)", background: "rgba(232,180,90,0.05)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 24, flexWrap: "wrap" }}
           >
             <div style={{ flex: 1, minWidth: 260 }}>
               <div style={{ marginBottom: 8 }}>
@@ -327,7 +327,7 @@ export default function SubscriptionsPage() {
         ) : (
           <>
             {/* G10 过期黄条 */}
-            <div style={{ marginBottom: 16, padding: 12, borderRadius: 6, border: "1px solid rgba(234,179,8,0.3)", background: "rgba(234,179,8,0.06)", fontSize: 12, color: "var(--warning)", lineHeight: 1.6 }}>
+            <div style={{ marginBottom: 16, padding: 12, borderRadius: 6, border: "1px solid rgba(232,180,90,0.3)", background: "rgba(232,180,90,0.06)", fontSize: 12, color: "var(--warning)", lineHeight: 1.6 }}>
               ⚠ 订阅已过期 / 未开通：CopyBot 自动暂停开仓（OPEN/ADD 拦截），平仓（REDUCE/CLOSE）放行；续费或绑定交易所邀请码（管理员复核通过）后立即恢复跟单。
               {sub?.exchange_invite_status === "rejected" && (
                 <div style={{ marginTop: 6, color: "var(--danger)" }}>你提交的交易所邀请码未通过复核，可前往个人中心重新绑定。</div>
@@ -340,54 +340,57 @@ export default function SubscriptionsPage() {
           </>
         )}
 
-        {/* 套餐选择（正式上试用下，试用置灰） */}
-        <div style={{ marginBottom: 14, padding: "10px 14px", borderRadius: 8, border: "1px solid rgba(0,212,170,0.3)", background: "rgba(0,212,170,0.05)", fontSize: 12.5, color: "var(--muted)", lineHeight: 1.7 }}>
-          <strong style={{ color: "var(--accent)" }}>零抽成承诺</strong>：平台只收订阅费，<strong>不参与任何盈利分成</strong>，不触碰你的本金；资金始终留在你自己的交易所账户。
-          长周期套餐（90 / 365 天）单价更低，适合长期跟单。
+        {/* 套餐选择（发丝线图纸格） */}
+        <div className="note" style={{ marginBottom: 22 }}>
+          <strong style={{ color: "var(--accent)" }}>零抽成承诺</strong>：平台只收订阅费，不参与任何盈利分成，不触碰你的本金；资金始终留在你自己的交易所账户。长周期套餐（90 / 365 天）单价更低，适合长期跟单。
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 16, marginBottom: 24 }}>
+        <div className="plan-grid">
           {sortedPlans.map((p) => {
             const selected = plan === p.plan_id;
             const formal = !p.trial;
+            const pushLabel =
+              p.push_channels == null || p.push_channels.length === 0
+                ? p.push_channels == null ? "全部渠道" : "无"
+                : p.push_channels
+                    .map((c) => ({ FEISHU: "飞书", WECOM: "企微", TELEGRAM: "TG", EMAIL: "邮箱", QQBOT: "QQ", WECHAT_ILINK: "微信" }[c] ?? c))
+                    .join("/");
             return (
               <div
                 key={p.plan_id}
+                className="plan-cell"
+                data-on={selected}
+                style={{ opacity: p.trial ? 0.78 : 1 }}
                 onClick={() => { setPlan(p.plan_id); setOrder(null); setOrderCreatedAt(null); setErr(""); }}
-                style={{
-                  position: "relative", border: selected ? "1px solid var(--accent)" : "1px solid var(--rule)",
-                  borderRadius: 10, padding: 16, cursor: "pointer", transition: "border-color .2s",
-                  opacity: p.trial ? 0.75 : 1, background: selected ? "rgba(0,212,170,0.05)" : "var(--surface)",
-                }}
               >
-                {formal && (
-                  <span style={{ position: "absolute", top: -9, right: 12, padding: "2px 10px", borderRadius: 4, fontSize: 10, fontFamily: "var(--font-geist-mono), monospace", border: "1px solid var(--accent)", color: "var(--accent)", background: "rgba(0,212,170,0.06)" }}>
-                    推荐
-                  </span>
-                )}
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div className="plan-idx">
+                  {p.trial ? "TRIAL" : "PLAN"} · {p.duration_days}D
+                  {formal && <span style={{ color: "var(--accent)", marginLeft: 6 }}>· 推荐</span>}
+                </div>
+                <div className="plan-name">{p.name}</div>
+                <div className="plan-price">
+                  {p.price_usdt.toFixed(1)}<em>USDT</em>
+                </div>
+                <div className="plan-spec">
                   <div>
-                    <div style={{ fontWeight: 600 }}>{p.name}</div>
-                    <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
-                      {p.trial ? `体验 ${p.duration_days} 天` : `有效期 ${p.duration_days} 天 · 全部策略 + 跟单机器人`}
-                    </div>
-                    {/* 订阅权益：可监控交易员数 + 可用推送渠道 */}
-                    <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>
-                      可监控 {p.max_bots == null ? "不限" : `${p.max_bots} 个`}交易员 · 推送{" "}
-                      {p.push_channels == null || p.push_channels.length === 0
-                        ? p.push_channels == null ? "全部渠道" : "无"
-                        : p.push_channels
-                            .map((c) => ({ FEISHU: "飞书", WECOM: "企微", TELEGRAM: "TG", EMAIL: "邮箱", QQBOT: "QQ", WECHAT_ILINK: "微信" }[c] ?? c))
-                            .join("/")}
-                    </div>
+                    <span>Duration</span>
+                    <b>{p.duration_days} 天</b>
                   </div>
-                  <div style={{ fontSize: 22, fontWeight: 700, fontFamily: "var(--font-geist-mono), monospace" }}>
-                    {p.price_usdt.toFixed(1)}<span style={{ fontSize: 12, color: "var(--muted)" }}>U</span>
+                  <div>
+                    <span>Bots</span>
+                    <b>{p.max_bots == null ? "不限" : `${p.max_bots} 个`}</b>
+                  </div>
+                  <div>
+                    <span>Push</span>
+                    <b>{pushLabel}</b>
+                  </div>
+                  <div>
+                    <span>Type</span>
+                    <b>{p.trial ? "限购 1 次" : "正式"}</b>
                   </div>
                 </div>
-                {p.trial && <span className="tag" style={{ marginTop: 8 }}>限购 1 次</span>}
                 <button
                   className={formal ? "btn btn-primary" : "btn btn-secondary"}
-                  style={{ marginTop: 12, width: "100%", height: 44 }}
+                  style={{ marginTop: 14, width: "100%", height: 40 }}
                   onClick={(e) => { e.stopPropagation(); setPlan(p.plan_id); setOrder(null); setOrderCreatedAt(null); setErr(""); }}
                 >
                   {selected ? "已选择" : `选择${p.name}`}
@@ -410,19 +413,19 @@ export default function SubscriptionsPage() {
                 <span className="panel-sub">TRC-20 / BEP-20 / ERC-20 / APTOS 四链自动核验</span>
               </div>
             </div>
-            <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
+            <div style={{ display: "flex", gap: 10, marginBottom: 16, flexWrap: "wrap" }}>
               {NETWORKS.map((n) => (
                 <button
                   key={n.key}
                   className="btn"
                   style={{
-                    flex: 1, border: network === n.key ? "1px solid var(--accent)" : "1px solid var(--rule)",
+                    flex: "1 1 120px", minWidth: 0, border: network === n.key ? "1px solid var(--accent)" : "1px solid var(--rule)",
                     color: network === n.key ? "var(--accent)" : "var(--fg)",
                     background: network === n.key ? "var(--accent-soft)" : "var(--surface)",
                   }}
                   onClick={() => setNetwork(n.key)}
                 >
-                  {n.label} <span style={{ fontSize: 11, opacity: 0.7 }}>{cfg.chain_confirmations[n.key as keyof typeof cfg.chain_confirmations]} 确认</span>
+                  {n.label} <span style={{ fontSize: 11, opacity: 0.7, marginLeft: 4 }}>{cfg.chain_confirmations[n.key as keyof typeof cfg.chain_confirmations]} 确认</span>
                 </button>
               ))}
             </div>
@@ -467,7 +470,7 @@ export default function SubscriptionsPage() {
                 <span style={{ color: "var(--muted)" }}>网络</span>
                 <span style={{ display: "flex", gap: 6 }}>
                   {NETWORKS.map((n) => (
-                    <span key={n.key} className="tag" style={n.key === order.network ? { borderColor: "var(--accent)", color: "var(--accent)", background: "rgba(0,212,170,0.06)" } : undefined}>
+                    <span key={n.key} className="tag" style={n.key === order.network ? { borderColor: "var(--accent)", color: "var(--accent)", background: "rgba(255,77,28,0.06)" } : undefined}>
                       {n.label}
                     </span>
                   ))}
@@ -482,7 +485,7 @@ export default function SubscriptionsPage() {
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={qrDataUrl} alt="收款地址二维码" style={{ width: 120, height: 120, display: "block" }} />
                 ) : (
-                  <span style={{ fontSize: 10, color: "#64748b" }}>生成中…</span>
+                  <span style={{ fontSize: 10, color: "#6f675c" }}>生成中…</span>
                 )}
               </div>
               <div style={{ fontSize: 11, color: "var(--muted)", lineHeight: 1.8 }}>
@@ -518,7 +521,7 @@ export default function SubscriptionsPage() {
 
             {/* 支付状态机 UI */}
             {order.status === "pending" && (
-              <div style={{ marginTop: 12, padding: 12, borderRadius: 6, border: "1px solid var(--rule)", background: "rgba(59,130,246,0.05)", fontSize: 12, color: "#60a5fa", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+              <div style={{ marginTop: 12, padding: 12, borderRadius: 6, border: "1px solid var(--rule)", background: "color-mix(in srgb, var(--secondary) 7%, transparent)", fontSize: 12, color: "var(--secondary)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                 <span>订单待支付 · 超时自动关闭</span>
                 <span style={{ fontFamily: "var(--font-geist-mono), monospace", fontWeight: 600 }}>
                   倒计时 {String(Math.floor(pendingLeft / 60000)).padStart(2, "0")}:{String(Math.floor((pendingLeft % 60000) / 1000)).padStart(2, "0")}
@@ -526,28 +529,28 @@ export default function SubscriptionsPage() {
               </div>
             )}
             {order.status === "verifying" && (
-              <div style={{ marginTop: 12, padding: 12, borderRadius: 6, border: "1px solid rgba(59,130,246,0.35)", background: "rgba(59,130,246,0.06)", fontSize: 12 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", color: "#60a5fa", marginBottom: 8 }}>
+              <div style={{ marginTop: 12, padding: 12, borderRadius: 6, border: "1px solid color-mix(in srgb, var(--secondary) 34%, transparent)", background: "color-mix(in srgb, var(--secondary) 7%, transparent)", fontSize: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", color: "var(--secondary)", marginBottom: 8 }}>
                   <span>链上确认中 · 系统自动轮询</span>
                   <span style={{ fontFamily: "var(--font-geist-mono), monospace" }}>{order.confirmations ?? 0}/{required}</span>
                 </div>
-                <div style={{ height: 6, background: "#070e1a", borderRadius: 999, overflow: "hidden" }}>
-                  <div style={{ width: `${confirmPct}%`, height: "100%", background: "linear-gradient(90deg, #3b82f6, #60a5fa)", borderRadius: 999, transition: "width .6s ease" }} />
+                <div style={{ height: 6, background: "var(--bg-2)", borderRadius: 999, overflow: "hidden" }}>
+                  <div style={{ width: `${confirmPct}%`, height: "100%", background: "var(--secondary)", borderRadius: 999, transition: "width .6s ease" }} />
                 </div>
               </div>
             )}
             {order.status === "confirmed" && (
-              <div style={{ marginTop: 12, padding: 12, borderRadius: 6, border: "1px solid rgba(40,196,100,0.4)", background: "rgba(40,196,100,0.06)", fontSize: 12, color: "var(--success)" }}>
+              <div style={{ marginTop: 12, padding: 12, borderRadius: 6, border: "1px solid rgba(134,227,181,0.4)", background: "rgba(134,227,181,0.06)", fontSize: 12, color: "var(--success)" }}>
                 ✓ 支付已确认，订阅已激活 · 邮件通知已发送
               </div>
             )}
             {order.status === "failed" && (
-              <div style={{ marginTop: 12, padding: 12, borderRadius: 6, border: "1px solid rgba(239,68,68,0.4)", background: "rgba(239,68,68,0.06)", fontSize: 12, color: "var(--danger)" }}>
+              <div style={{ marginTop: 12, padding: 12, borderRadius: 6, border: "1px solid rgba(255,106,77,0.4)", background: "rgba(255,106,77,0.06)", fontSize: 12, color: "var(--danger)" }}>
                 支付校验失败（网络不符 / 金额不足 / Tx 失败）· 请重新下单支付
               </div>
             )}
             {order.status === "timeout" && (
-              <div style={{ marginTop: 12, padding: 12, borderRadius: 6, border: "1px solid rgba(234,179,8,0.3)", background: "rgba(234,179,8,0.06)", fontSize: 12, color: "var(--warning)" }}>
+              <div style={{ marginTop: 12, padding: 12, borderRadius: 6, border: "1px solid rgba(232,180,90,0.3)", background: "rgba(232,180,90,0.06)", fontSize: 12, color: "var(--warning)" }}>
                 ⚠ 确认超时，已提交人工处理（后台管理员将核实到账）
               </div>
             )}
@@ -560,7 +563,7 @@ export default function SubscriptionsPage() {
               </div>
             )}
             {order.status === "manual" && (
-              <div style={{ marginTop: 12, padding: 12, borderRadius: 6, border: "1px solid rgba(234,179,8,0.3)", background: "rgba(234,179,8,0.06)", fontSize: 12, color: "var(--warning)" }}>
+              <div style={{ marginTop: 12, padding: 12, borderRadius: 6, border: "1px solid rgba(232,180,90,0.3)", background: "rgba(232,180,90,0.06)", fontSize: 12, color: "var(--warning)" }}>
                 ⚠ 需要人工介入 · 请联系客服处理（后台管理员强制确认）
                 {cfg.support.email && (
                   <>：<a href={`mailto:${cfg.support.email}`} style={{ color: "var(--warning)" }}>{cfg.support.email}</a></>

@@ -31,12 +31,12 @@ export default function AuthBrand({ visible }: { visible: boolean }) {
         <svg viewBox="0 0 500 70" preserveAspectRatio="none" width="100%" height="100%">
           <path
             d="M0,50 C80,30 130,60 210,42 C290,24 340,58 420,36 C460,24 480,36 500,28"
-            fill="none" stroke="rgba(0,212,170,0.3)" strokeWidth={1.5} strokeDasharray="4 6"
+            fill="none" stroke="rgba(255,77,28,0.3)" strokeWidth={1.5} strokeDasharray="4 6"
           />
           <path
             d="M0,38 C100,22 180,48 270,30 C360,12 430,40 500,20"
             fill="none" stroke="var(--accent)" strokeWidth={2}
-            style={{ filter: "drop-shadow(0 0 8px rgba(0,212,170,0.5))" }}
+            style={{ filter: "drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 50%, transparent))", stroke: "var(--accent)" }}
           />
         </svg>
       </div>

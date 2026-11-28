@@ -44,19 +44,19 @@ export default function RiskDisclosureModal({
 
 const styles: Record<string, React.CSSProperties> = {
   overlay: {
-    position: "fixed", inset: 0, background: "rgba(7,14,26,0.78)", zIndex: 999,
+    position: "fixed", inset: 0, background: "rgba(11,10,8,0.72)", zIndex: 999,
     display: "flex", alignItems: "center", justifyContent: "center",
   },
   modal: {
-    width: 520, maxWidth: "92vw", background: "#162038", border: "1px solid #334155",
+    width: 520, maxWidth: "92vw", background: "var(--surface-overlay)", border: "1px solid var(--rule)",
     borderRadius: 10, padding: 28, boxShadow: "0 16px 48px rgba(0,0,0,0.5)",
   },
-  title: { color: "#f1f5f9", margin: "0 0 16px", fontSize: 18 },
-  body: { color: "#94a3b8", fontSize: 13, lineHeight: 1.8, marginBottom: 16 },
-  check: { display: "flex", gap: 8, alignItems: "flex-start", color: "#f1f5f9", fontSize: 13, marginBottom: 20 },
+  title: { color: "var(--fg)", margin: "0 0 16px", fontSize: 18 },
+  body: { color: "var(--muted)", fontSize: 13, lineHeight: 1.8, marginBottom: 16 },
+  check: { display: "flex", gap: 8, alignItems: "flex-start", color: "var(--fg)", fontSize: 13, marginBottom: 20 },
   actions: { display: "flex", justifyContent: "flex-end" },
   btnPrimary: {
-    background: "#00d4aa", color: "#06281f", border: "none", borderRadius: 6,
+    background: "#ff4d1c", color: "#170a05", border: "none", borderRadius: 6,
     padding: "10px 24px", fontWeight: 600, cursor: "pointer", fontSize: 14,
   },
 };

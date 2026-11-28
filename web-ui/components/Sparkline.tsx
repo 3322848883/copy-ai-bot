@@ -2,7 +2,7 @@
 
 /**
  * 迷你收益曲线 spark（对齐设计稿）：SVG 折线 + 渐变填充。
- * 默认按末值正负取色（正绿 #28c464 / 负红 #ef4444）；也可通过 color 强制指定。
+ * 默认按末值正负取色（正绿 #86e3b5 / 负红 #ff6a4d）；也可通过 color 强制指定。
  * values 为现有 roi/pnl 数据数组，不足 2 点时退化为平线。
  */
 export function Sparkline({
@@ -27,7 +27,7 @@ export function Sparkline({
   const xs = pts.map((_, i) => (i / (pts.length - 1)) * w);
   const d = smoothPath(xs, ys);
   const up = (pts[pts.length - 1] ?? 0) >= 0;
-  const stroke = color ?? (up ? "#28c464" : "#ef4444");
+  const stroke = color ?? (up ? "#86e3b5" : "#ff6a4d");
   const gid = `spark-${id}`;
   const area = `${d} L${xs[xs.length - 1].toFixed(1)},${h} L${xs[0].toFixed(1)},${h} Z`;
 

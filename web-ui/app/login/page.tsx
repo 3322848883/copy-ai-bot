@@ -98,7 +98,7 @@ function LoginForm() {
         <AuthBrand visible={wide} />
 
         {/* 右侧玻璃拟态认证卡片 */}
-        <div style={S.authCard}>
+        <div className="auth-card" style={S.authCard}>
           {/* Tab 切换（auth-tabs 滑动高亮；注册保留独立路由 /register） */}
           <div style={S.tabsWrap}>
             <div
@@ -109,7 +109,7 @@ function LoginForm() {
             />
             <button
               type="button"
-              style={{ ...S.tabBtn, color: tab === "login" ? "#06281f" : "var(--muted)", fontWeight: tab === "login" ? 600 : 500 }}
+              style={{ ...S.tabBtn, color: tab === "login" ? "#170a05" : "var(--muted)", fontWeight: tab === "login" ? 600 : 500 }}
               onClick={() => {
                 setTab("login");
                 setView("login");
@@ -119,7 +119,7 @@ function LoginForm() {
             </button>
             <button
               type="button"
-              style={{ ...S.tabBtn, color: tab === "register" ? "#06281f" : "var(--muted)", fontWeight: tab === "register" ? 600 : 500 }}
+              style={{ ...S.tabBtn, color: tab === "register" ? "#170a05" : "var(--muted)", fontWeight: tab === "register" ? 600 : 500 }}
               onClick={() => router.push("/register")}
             >
               注 册
@@ -129,7 +129,7 @@ function LoginForm() {
           {view === "login" ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               {activated && (
-                <div style={{ background: "rgba(40,196,100,0.1)", border: "1px solid rgba(40,196,100,0.35)", color: "var(--success)", borderRadius: 6, padding: "10px 14px", fontSize: 13 }}>
+                <div className="alert-ok" style={{ marginBottom: 0 }}>
                   ✓ 邮箱验证成功，请使用新账号登录
                 </div>
               )}
