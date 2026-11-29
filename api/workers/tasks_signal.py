@@ -1119,10 +1119,10 @@ async def _vacuum_retention_async() -> str:
     """async 核心：按保留期批量清理过期数据。"""
     from datetime import datetime, timedelta, timezone
 
-    from sqlalchemy import delete
+    from sqlalchemy import delete, select
 
     from api.db.session import get_session_factory
-    from api.models.bot import PositionSnapshot
+    from api.models.bot import CopyOrder, PositionSnapshot
     from api.models.signal import SourceSignal
 
     settings = get_settings()
@@ -1132,9 +1132,14 @@ async def _vacuum_retention_async() -> str:
 
     factory = get_session_factory()
     async with factory() as db:
-        # 1. 清理超期源信号
+        # 1. 清理超期源信号（★ 排除仍被 copy_orders 引用的：该外键无级联，
+        #    一旦命中会导致整条 DELETE 抛 ForeignKeyViolation，清理任务整体失败）
+        referenced = select(CopyOrder.signal_id).where(CopyOrder.signal_id.is_not(None))
         r_sig = await db.execute(
-            delete(SourceSignal).where(SourceSignal.received_at < signal_cutoff)
+            delete(SourceSignal).where(
+                SourceSignal.received_at < signal_cutoff,
+                SourceSignal.id.notin_(referenced),
+            )
         )
         # 2. 清理超期且已关闭的持仓快照
         r_snap = await db.execute(

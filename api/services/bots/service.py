@@ -276,6 +276,11 @@ class BotService:
         bot = await self.db.get(CopyBot, bot_id)
         if bot is None or bot.user_id != user_id:
             raise NotFoundError("机器人不存在")
+        # ★ 先清子表：copy_orders / position_snapshots 的外键没有 ON DELETE CASCADE，
+        #   直接删机器人会触发 ForeignKeyViolation → 500，前端表现为「删除失败」。
+        #   与确认弹窗文案一致：删除后持仓快照与历史订单记录一并移除。
+        await self.db.execute(delete(CopyOrder).where(CopyOrder.bot_id == bot_id))
+        await self.db.execute(delete(PositionSnapshot).where(PositionSnapshot.bot_id == bot_id))
         await self.db.delete(bot)
         await self.db.commit()
 

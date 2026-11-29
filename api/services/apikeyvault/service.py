@@ -9,6 +9,7 @@ from api.core.errors import ApiKeyError
 from api.core.security import ApiKeyVault
 from api.exchange_clients.base import ExchangeAdapter
 from api.exchange_clients.registry import get_adapter
+from api.models.bot import CopyBot
 from api.models.user import ApiKey
 from api.services.audit.service import AuditService
 
@@ -137,6 +138,15 @@ class ApiKeyService:
         record = await self.db.get(ApiKey, key_id)
         if record is None or record.user_id != user_id:
             raise ApiKeyError("未找到该 API 绑定")
+        # ★ 被机器人引用的 Key 禁止解绑：copy_bots.api_key_id 外键无级联，
+        #   直接删会 ForeignKeyViolation → 500；且解绑后机器人无法下单，必须先处理机器人
+        in_use = (
+            await self.db.execute(
+                select(CopyBot.id).where(CopyBot.api_key_id == key_id).limit(1)
+            )
+        ).scalar_one_or_none()
+        if in_use is not None:
+            raise ApiKeyError("该 API Key 正在被跟单机器人使用，请先删除或更换机器人后再解绑")
         exchange = record.exchange
         await self.db.delete(record)
         await self.db.commit()
