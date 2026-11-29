@@ -6,7 +6,7 @@ import { apiFetch, tokenStore } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 
 type Code = { id: number; exchange: string; code: string; status: string; remark: string | null; bind_count: number; max_binds: number | null; created_at?: string | null };
-type Binding = { user_id: number; email: string; exchange: string | null; code: string; status: string; updated_at?: string | null };
+type Binding = { user_id: number; email: string; exchange: string | null; code: string; status: string; reward_granted?: boolean; updated_at?: string | null };
 
 const EXCHANGES = ["全部", "GATE", "BINANCE", "OKX", "BYBIT", "BITGET"];
 const NET_CLASS: Record<string, string> = { gate: "gate", binance: "bin", okx: "okx", bybit: "byb", bitget: "bgt" };
@@ -32,7 +32,7 @@ export default function AdminExchangeInvitesPage() {
   const [newMax, setNewMax] = useState("");
   const [busy, setBusy] = useState(false);
 
-  // ★ 用户绑定复核（绑定后需管理员批准才免订阅）
+  // ★ 用户绑定复核（绑定后需管理员批准才发放邀请奖励）
   const [bindings, setBindings] = useState<Binding[]>([]);
   const [bindFilter, setBindFilter] = useState("pending");
   const [busyUid, setBusyUid] = useState<number | null>(null);
@@ -114,9 +114,13 @@ export default function AdminExchangeInvitesPage() {
   async function review(b: Binding, action: "approve" | "reject") {
     setBusyUid(b.user_id);
     try {
-      await apiFetch(`/admin/v1/exchange-invites/bindings/${b.user_id}/${action}`, { method: "POST" }, tokenStore.adminAccess);
+      const res = await apiFetch<{ reward?: { plan_name: string; days: number } | null }>(
+        `/admin/v1/exchange-invites/bindings/${b.user_id}/${action}`,
+        { method: "POST" },
+        tokenStore.adminAccess,
+      );
       toast(action === "approve" ? "success" : "warn", action === "approve"
-        ? `已通过 ${b.email} 的邀请码复核 · 免订阅生效`
+        ? `已通过 ${b.email} 的邀请码复核${res.reward ? ` · 已发放「${res.reward.plan_name}」${res.reward.days} 天奖励` : " · 未配置邀请奖励套餐"}`
         : `已驳回 ${b.email} 的邀请码 · 用户可重新绑定`);
       loadBindings();
     } catch (e) {
@@ -181,7 +185,7 @@ export default function AdminExchangeInvitesPage() {
         </div>
         <div style={{ marginTop: 16, padding: 12, borderRadius: 4, background: "rgba(234,179,8,0.06)", border: "1px solid rgba(234,179,8,0.25)", fontSize: 12, color: "var(--warning)" }}>
           ℹ 交易所邀请码为选填（注册时可跳过、注册后可补填）。用户提交后后端核实：码存在 + 启用 + 未达上限 + 属于所选所；
-          核实通过进入「待复核」，<strong>管理员在下方复核列表中批准后用户才获得免订阅资格</strong>；驳回后用户可重新绑定。
+          核实通过进入「待复核」，<strong>管理员在下方复核列表中批准后，按「系统设置 · 邀请奖励」配置的套餐发放奖励</strong>；驳回后用户可重新绑定。
         </div>
       </div>
 
@@ -189,7 +193,7 @@ export default function AdminExchangeInvitesPage() {
       <div className="panel">
         <div className="panel-hdr">
           <div className="panel-title"><span className="sec-dot"></span>用户绑定复核</div>
-          <span className="panel-sub">/admin/v1/exchange-invites/bindings · 批准后免订阅生效</span>
+          <span className="panel-sub">/admin/v1/exchange-invites/bindings · 批准后发放邀请奖励</span>
         </div>
         <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
           {[["pending", "待复核"], ["approved", "已通过"], ["rejected", "已驳回"]].map(([k, label]) => (
@@ -220,8 +224,10 @@ export default function AdminExchangeInvitesPage() {
                         </>
                       ) : b.status === "rejected" ? (
                         <button className="btn btn-primary btn-sm" disabled={busyUid === b.user_id} onClick={() => review(b, "approve")}>改判通过</button>
-                      ) : (
+                      ) : b.reward_granted ? (
                         <span className="sub-ref">已生效</span>
+                      ) : (
+                        <button className="btn btn-secondary btn-sm" disabled={busyUid === b.user_id} onClick={() => review(b, "approve")}>补发奖励</button>
                       )}
                     </td>
                   </tr>

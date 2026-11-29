@@ -30,7 +30,7 @@ async def test_create_bot_without_subscription(api):
     state = load_state()
     uc = await db_helpers.get_user_id_by_email(state["userC_email"])
     assert uc
-    # stage03 G06 会把 userC 标为 sub_account（免订阅），此处还原为普通用户再验证订阅门禁
+    # stage03 G06 会给 userC 记录平台池来源，此处还原为普通用户再验证订阅门禁
     await db_helpers.set_identity_normal(uc)
     resp = api.request(
         "POST", "/v1/bots",

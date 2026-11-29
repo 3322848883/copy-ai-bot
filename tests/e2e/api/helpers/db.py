@@ -155,12 +155,13 @@ async def prep_apikey(user_id: int, exchange: str) -> int:
 
 
 async def set_identity_normal(user_id: int) -> None:
-    """把用户身份重置为普通用户（清除免订阅豁免），用于「无订阅」负路径。"""
+    """把用户身份重置为普通用户（清除邀请码/邀请奖励记录），用于「无订阅」负路径。"""
     conn = await _connect()
     try:
         await conn.execute(
             "UPDATE identities SET identity_type='normal', exchange_invite_code=NULL,"
-            " exchange_invite_status=NULL WHERE user_id=$1",
+            " exchange_invite_status=NULL, invite_reward_source=NULL, invite_reward_granted_at=NULL"
+            " WHERE user_id=$1",
             user_id,
         )
     finally:

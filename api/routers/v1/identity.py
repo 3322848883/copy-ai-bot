@@ -75,7 +75,7 @@ async def my_identity(db: DbDep, user_id: int = Depends(get_current_user)) -> di
         "invite_code": identity.invite_code,
         "exchange": identity.exchange,
         "identity_type": identity.identity_type or "normal",
-        # ★ 仅复核通过才算"已绑定生效"（免订阅资格以 approved 为准）
+        # ★ 仅复核通过才算"已绑定生效"（复核通过后按后台配置发放邀请奖励）
         "exchange_invite_bound": bool(identity.exchange_invite_code and identity.exchange_invite_status == "approved"),
         "exchange_invite_code": identity.exchange_invite_code,
         "exchange_invite_status": identity.exchange_invite_status if identity.exchange_invite_code else None,
@@ -132,6 +132,9 @@ async def bind_invite(body: BindInviteIn, db: DbDep, user_id: int = Depends(get_
         "invite_code": body.code.strip().upper(),
         "identity_type": identity.identity_type,
         "sub_account": identity.identity_type == "sub_account",
+        # ★ 命中平台池：按后台配置发放邀请奖励
+        "invite_reward_source": identity.invite_reward_source,
+        "invite_reward_granted": identity.invite_reward_granted_at is not None,
     }
 
 
@@ -143,4 +146,4 @@ async def bind_exchange_invite(
     ok, message = await svc.verify_and_bind_exchange_invite(user_id, body.exchange, body.code)
     if not ok:
         raise ExchangeInviteError(message)
-    return {"message": "交易所邀请码已提交，等待管理员复核，通过后即享免订阅", "exchange": body.exchange, "status": "pending"}
+    return {"message": "交易所邀请码已提交，等待管理员复核，通过后发放邀请奖励", "exchange": body.exchange, "status": "pending"}

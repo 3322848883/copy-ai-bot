@@ -129,7 +129,7 @@ def test_one_time_bind_rejected(api):
 # ── ★ G06 平台池自动识别 ──
 @pytest.mark.asyncio
 async def test_g06_pool_auto_mark_sub_account(api, save):
-    """★ 验收门：填入 PlatformPool 码 + 匹配交易所 → 自动标记 sub_account。"""
+    """★ 验收门：填入 PlatformPool 码 + 匹配交易所 → 记录平台池来源（按后台配置发放邀请奖励）。"""
     import time
     from helpers import db as db_helpers
 
@@ -146,9 +146,9 @@ async def test_g06_pool_auto_mark_sub_account(api, save):
     )
     assert resp.status_code == 200, f"平台池码绑定失败: {resp.status_code} {resp.text}"
     data = resp.json()
-    assert data.get("sub_account") is True, f"应标记 sub_account: {data}"
+    assert data.get("invite_reward_source") == "platform_pool", f"应记录平台池来源: {data}"
     uc = await db_helpers.get_user_id_by_email(state["userC_email"])
-    assert await db_helpers.get_identity_type(uc) == "sub_account"
+    assert await db_helpers.get_identity_type(uc) == "normal", "平台池命中不再标记 sub_account"
 
 
 @pytest.mark.asyncio

@@ -100,7 +100,7 @@ async def delete_code(code_id: int, db: DbDep = None, admin=Depends(require_admi
     return {"deleted": True}
 
 
-# ── ★ 用户绑定复核：绑定交易所邀请码后需管理员批准才免订阅 ──
+# ── ★ 用户绑定复核：绑定交易所邀请码后需管理员批准才发放邀请奖励 ──
 
 
 @router.get("/bindings/list")
@@ -130,6 +130,8 @@ async def list_bindings(
                 "exchange": ident.exchange,
                 "code": ident.exchange_invite_code,
                 "status": ident.exchange_invite_status or "pending",
+                # ★ 已通过但尚未发放奖励的，可在后台点「补发奖励」（用于配置奖励后补发存量）
+                "reward_granted": ident.invite_reward_granted_at is not None,
                 "updated_at": ident.updated_at.isoformat() if ident.updated_at else None,
             }
             for ident, email in rows
@@ -139,34 +141,54 @@ async def list_bindings(
 
 async def _set_binding_status(db, admin: dict, user_id: int, new_status: str, action: str) -> dict:
     from api.models.user import Identity
+    from api.services.identity.service import IdentityService
     from api.services.notification.fanout import NotifyFanoutService
 
     identity = await db.get(Identity, user_id)
     if identity is None or not identity.exchange_invite_code:
         raise NotFoundError("该用户未绑定交易所邀请码")
     before = identity.exchange_invite_status
+    already_granted = identity.invite_reward_granted_at is not None
     identity.exchange_invite_status = new_status
     await db.commit()
+
+    approved = new_status == "approved"
+    # ★ 复核通过 → 按后台「邀请奖励」配置发放奖励套餐（叠加顺延，每用户仅一次）
+    reward = (
+        await IdentityService(db, AuditService(db)).grant_invite_reward(
+            user_id, source="exchange_invite"
+        )
+        if approved
+        else None
+    )
+
     await AuditService(db).log(
         actor_id=admin["id"], action=action,
         target_type="identity", target_id=str(user_id),
-        before={"status": before}, after={"status": new_status, "code": identity.exchange_invite_code},
+        before={"status": before},
+        after={"status": new_status, "code": identity.exchange_invite_code, "reward": reward},
     )
-    approved = new_status == "approved"
+
+    if approved:
+        if reward:
+            detail = (
+                f"你的交易所邀请码已通过复核，已发放「{reward['plan_name']}」"
+                f"{reward['days']} 天邀请奖励。"
+            )
+        elif already_granted:
+            detail = "你的交易所邀请码已通过复核，邀请奖励此前已发放。"
+        else:
+            detail = "你的交易所邀请码已通过复核，合作归属已生效。"
+    else:
+        detail = "你提交的交易所邀请码未通过复核，可前往个人中心重新绑定。"
+
     await NotifyFanoutService(db).notify_event(
         user_id,
         "EXCHANGE_INVITE",
-        {
-            "result": "通过" if approved else "未通过",
-            "detail": (
-                "你的交易所邀请码已通过复核，跟单功能免订阅长期有效。"
-                if approved
-                else "你提交的交易所邀请码未通过复核，可前往个人中心重新绑定。"
-            ),
-        },
+        {"result": "通过" if approved else "未通过", "detail": detail},
         dedupe_key=f"exchange_invite:{user_id}:{new_status}",
     )
-    return {"user_id": user_id, "status": new_status}
+    return {"user_id": user_id, "status": new_status, "reward": reward}
 
 
 @router.post("/bindings/{user_id}/approve")

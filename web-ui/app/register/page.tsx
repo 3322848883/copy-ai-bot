@@ -199,7 +199,7 @@ function RegisterForm() {
       setExInviteOk(true);
       setExInviteErr("");
       const name = EXCHANGES.find((x) => x.key === exchange)?.name ?? exchange;
-      push("success", `邀请码已提交（${name}），管理员复核通过后免订阅`);
+      push("success", `邀请码已提交（${name}），管理员复核通过后发放邀请奖励`);
     } catch (err) {
       setExInviteOk(false);
       setExInviteErr(err instanceof Error ? err.message : "邀请码无效或不属于所选交易所");
@@ -217,10 +217,12 @@ function RegisterForm() {
     }
     setOnbLoading(true);
     try {
-      const res = await apiFetch<{ sub_account?: boolean }>("/v1/identity/bind-invite", { method: "POST", body: JSON.stringify({ code: c }) }, tokenStore.access);
+      const res = await apiFetch<{ sub_account?: boolean; invite_reward_source?: string | null; invite_reward_granted?: boolean }>("/v1/identity/bind-invite", { method: "POST", body: JSON.stringify({ code: c }) }, tokenStore.access);
       setFriendOk(true);
       setFriendErr("");
-      push("success", res.sub_account ? "命中平台资源池，已自动标记为主号下级（免订阅）" : "好友邀请码绑定成功，享 10% 邀请奖励");
+      push("success", res.invite_reward_source === "platform_pool"
+        ? `命中平台资源池${res.invite_reward_granted ? "，邀请奖励已发放" : ""}`
+        : "好友邀请码绑定成功，享 10% 邀请奖励");
     } catch (err) {
       setFriendOk(false);
       setFriendErr(err instanceof Error ? err.message : "好友邀请码无效，可跳过");
@@ -534,7 +536,7 @@ function RegisterForm() {
                         {onbLoading ? "校验中…" : "校验"}
                       </button>
                     </div>
-                    {exInviteOk && <span style={S.okMsg}>✓ 邀请码已提交，管理员复核通过后即享免订阅</span>}
+                    {exInviteOk && <span style={S.okMsg}>✓ 邀请码已提交，管理员复核通过后发放邀请奖励</span>}
                     {exInviteErr && <span style={S.errMsg}>{exInviteErr}</span>}
                   </div>
                   <button
@@ -557,7 +559,7 @@ function RegisterForm() {
                       绑定好友邀请码 <span style={{ fontSize: 10, color: "var(--tertiary)" }}>可跳过</span>
                     </div>
                     <div style={{ ...S.subDesc, marginTop: 4 }}>
-                      绑定后享 10% 邀请奖励；命中平台池自动标记主号下级免订阅
+                      绑定后享 10% 邀请奖励；命中平台池按后台配置发放邀请奖励
                     </div>
                   </div>
                   <div style={S.field}>

@@ -45,13 +45,11 @@ async def my_subscription(db: DbDep = None, user_id: int = Depends(get_current_u
         remain = (at - datetime.now(timezone.utc)).total_seconds() / 86400
         return max(0, math.ceil(remain))
 
-    # ★ 合作归属免订阅：平台池主号下级（sub_account）或交易所邀请码复核通过（approved）
+    # ★ 合作归属免订阅：仅平台合作子账号（sub_account）
+    #   交易所邀请码复核通过 / 平台池命中已改为发放奖励订阅，权益随套餐生效
     identity = await db.scalar(select(Identity).where(Identity.user_id == user_id))
-    exchange_invite_bound = bool(
-        identity and identity.exchange_invite_code and identity.exchange_invite_status == "approved"
-    )
     sub_account = bool(identity and identity.identity_type == "sub_account")
-    exempt = exchange_invite_bound or sub_account
+    exempt = sub_account
     # 复核状态透出给前端展示（待复核/驳回提示）
     exchange_invite_status = (
         identity.exchange_invite_status if identity and identity.exchange_invite_code else None
@@ -62,10 +60,7 @@ async def my_subscription(db: DbDep = None, user_id: int = Depends(get_current_u
             "active": exempt,  # 免订阅用户视为有使用权限
             "exempt": exempt,
             "days_left": None,
-            "exempt_reason": (
-                "exchange_invite" if exchange_invite_bound
-                else "sub_account" if sub_account else None
-            ),
+            "exempt_reason": "sub_account" if sub_account else None,
             "exchange_invite_status": exchange_invite_status,
             **stats,
         }
@@ -75,10 +70,7 @@ async def my_subscription(db: DbDep = None, user_id: int = Depends(get_current_u
         "expires_at": sub.expires_at.isoformat(),
         "days_left": _days_left(sub.expires_at),
         "exempt": exempt,
-        "exempt_reason": (
-            "exchange_invite" if exchange_invite_bound
-            else "sub_account" if sub_account else None
-        ),
+        "exempt_reason": "sub_account" if sub_account else None,
         "exchange_invite_status": exchange_invite_status,
         **stats,
     }

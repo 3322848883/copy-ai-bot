@@ -29,7 +29,7 @@ const ALL_PUSH_CHANNELS: { key: string; label: string }[] = [
 ];
 type Template = { key: string; subject: string; html: string };
 
-type RULE_META = { label: string; unit: string; bool?: boolean; str?: boolean; secret?: boolean };
+type RULE_META = { label: string; unit: string; bool?: boolean; str?: boolean; secret?: boolean; plan?: boolean };
 
 const RULE_META: Record<string, RULE_META> = {
   verify_code_enabled: { label: "注册邮箱验证码", unit: "", bool: true },
@@ -41,6 +41,8 @@ const RULE_META: Record<string, RULE_META> = {
   referral_verify_hours: { label: "邀请核实期", unit: "h" },
   referral_abuse_trial_threshold: { label: "刷单检测·试用订单阈值", unit: "笔/h" },
   referral_abuse_verify_hours: { label: "风控延长核实期", unit: "h" },
+  invite_reward_plan_id: { label: "邀请奖励套餐（留空=不发放）", unit: "", str: true, plan: true },
+  invite_reward_days: { label: "邀请奖励时长覆盖（0=按套餐时长）", unit: "天" },
   chain_confirm_trc20: { label: "TRC-20 确认数", unit: "块" },
   chain_confirm_bep20: { label: "BEP-20 确认数", unit: "块" },
   chain_confirm_erc20: { label: "ERC-20 确认数", unit: "块" },
@@ -223,7 +225,13 @@ export default function AdminSettingsPage() {
                 return (
                   <div className="param-row" key={key}>
                     <span className="param-label">{meta.label}</span>
-                    <span className="param-val">{fmt(rules[key], meta.unit)}</span>
+                    <span className="param-val">
+                      {meta.plan
+                        ? (rules[key]
+                          ? plans.find((p) => p.plan_id === rules[key])?.name ?? String(rules[key])
+                          : "未设置")
+                        : fmt(rules[key], meta.unit)}
+                    </span>
                     {meta.bool ? (
                       <span className={`toggle${rules[key] === false ? " off" : ""}`} onClick={() => saveRule(key, rules[key] !== false)}></span>
                     ) : (
@@ -317,7 +325,19 @@ export default function AdminSettingsPage() {
             </div>
             <div className="field">
               <label className="field-label">数值{RULE_META[editKey]?.unit ? `（${RULE_META[editKey].unit}）` : ""}{RULE_META[editKey]?.secret ? "（留空保留原值）" : ""}</label>
-              {RULE_META[editKey]?.str ? (
+              {RULE_META[editKey]?.plan ? (
+                <select className="input" value={editVal} onChange={(e) => setEditVal(e.target.value)}>
+                  <option value="">不发放</option>
+                  {plans.map((p) => (
+                    <option key={p.plan_id} value={p.plan_id}>
+                      {p.name}（{p.plan_id} · {p.duration_days} 天{p.enabled ? "" : " · 已停用"}）
+                    </option>
+                  ))}
+                  {editVal && !plans.some((p) => p.plan_id === editVal) && (
+                    <option value={editVal}>{editVal}（套餐已不存在）</option>
+                  )}
+                </select>
+              ) : RULE_META[editKey]?.str ? (
                 <input
                   className="input"
                   type={RULE_META[editKey]?.secret ? "password" : "text"}
@@ -455,7 +475,7 @@ export default function AdminSettingsPage() {
 
 function groupOf(key: string): string {
   if (key.startsWith("verify_code")) return "验证码";
-  if (key.startsWith("referral")) return "邀请奖励";
+  if (key.startsWith("referral") || key.startsWith("invite_reward")) return "邀请奖励";
   if (key.startsWith("payment_order")) return "支付订单";
   if (key.startsWith("mail") || key.startsWith("smtp")) return "邮件";
   if (key.startsWith("support")) return "客服联系";
@@ -465,7 +485,7 @@ function groupOf(key: string): string {
 
 const GROUP_META: Record<string, { name: string; desc: string }> = {
   验证码: { name: "注册邮箱验证码", desc: "注册/登录邮箱验证码开关与参数" },
-  邀请奖励: { name: "邀请奖励", desc: "返佣比例与核实期" },
+  邀请奖励: { name: "邀请奖励", desc: "返佣比例与核实期 · 邀请码复核通过后发放的奖励套餐（可与现有订阅叠加顺延）" },
   链上确认: { name: "链上确认数", desc: "支付按网络所需确认数" },
   支付订单: { name: "支付订单", desc: "支付订单待支付倒计时" },
   邮件: { name: "邮件", desc: "邮件总开关 + SMTP 服务器参数（凭密码留空保存保留原值）" },

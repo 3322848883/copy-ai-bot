@@ -124,6 +124,44 @@ class BillingService:
         await self.db.refresh(sub)
         return sub
 
+    async def grant_plan_subscription(
+        self, user_id: int, plan_id: str, duration_days: int | None = None
+    ) -> Subscription:
+        """★ 邀请奖励发放：按指定套餐开订阅，无支付订单。
+
+        - duration_days 覆盖套餐默认时长（后台「邀请奖励时长覆盖」）
+        - 叠加顺延：已有有效订阅时，新订阅从「现有到期时间与当前时间较晚者」起算
+        - 先过期旧订阅，再建新订阅（与支付激活一致）
+        """
+        plan = self._plan(plan_id)
+        days = duration_days or plan["duration_days"]
+
+        now = datetime.now(timezone.utc)
+        base = now
+        old = (
+            await self.db.execute(
+                select(Subscription)
+                .where(Subscription.user_id == user_id, Subscription.status == "active")
+            )
+        ).scalars().all()
+        for s in old:
+            expires = s.expires_at if s.expires_at.tzinfo else s.expires_at.replace(tzinfo=timezone.utc)
+            if expires > base:
+                base = expires
+            s.status = "expired"
+
+        sub = Subscription(
+            user_id=user_id,
+            plan_id=plan_id,
+            status="active",
+            expires_at=base + timedelta(days=days),
+            payment_order_id=None,
+        )
+        self.db.add(sub)
+        await self.db.commit()
+        await self.db.refresh(sub)
+        return sub
+
     async def get_active_subscription(self, user_id: int) -> Subscription | None:
         """★ G10 配合：风控引擎判断订阅是否有效。"""
         sub = (

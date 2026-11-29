@@ -42,19 +42,13 @@ class BotService:
         paper_start_balance: float | None = None,
     ) -> CopyBot:
         # ★ M5 T5.10：订阅拦截（未订阅/已过期禁止建跟单）
-        #   豁免：平台池主号下级（sub_account）或交易所邀请码复核通过（合作归属免订阅）
+        #   豁免：平台合作子账号（sub_account）；邀请码奖励已落为真实订阅
         from api.services.billing.service import BillingService
 
         sub = await BillingService(self.db).get_active_subscription(user_id)
         if sub is None:
             _ident = await self.db.get(Identity, user_id)
-            _exempt = bool(
-                _ident
-                and (
-                    (_ident.exchange_invite_code and _ident.exchange_invite_status == "approved")
-                    or _ident.identity_type == "sub_account"
-                )
-            )
+            _exempt = bool(_ident and _ident.identity_type == "sub_account")
             if not _exempt:
                 if _ident and _ident.exchange_invite_code and _ident.exchange_invite_status == "pending":
                     raise PermissionDenied("交易所邀请码已提交，请等待管理员复核通过后即可跟单")

@@ -853,12 +853,12 @@ export default function AccountPage() {
                   </div>
                   <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 12 }}>
                     {exchangeInviteStatus === "approved" && exchangeInvite
-                      ? <>已绑定：<span style={{ fontFamily: "var(--font-geist-mono), monospace", color: "var(--accent)" }}>{exchangeInvite}</span> · 管理员复核通过，跟单免订阅</>
+                      ? <>已绑定：<span style={{ fontFamily: "var(--font-geist-mono), monospace", color: "var(--accent)" }}>{exchangeInvite}</span> · 管理员复核通过，邀请奖励已发放</>
                       : exchangeInviteStatus === "pending" && exchangeInvite
-                        ? <>已提交：<span style={{ fontFamily: "var(--font-geist-mono), monospace", color: "var(--warning)" }}>{exchangeInvite}</span> · 等待管理员复核，通过后即享跟单免订阅</>
+                        ? <>已提交：<span style={{ fontFamily: "var(--font-geist-mono), monospace", color: "var(--warning)" }}>{exchangeInvite}</span> · 等待管理员复核，通过后发放邀请奖励</>
                         : exchangeInviteStatus === "rejected" && exchangeInvite
                           ? <>提交的 <span style={{ fontFamily: "var(--font-geist-mono), monospace", color: "var(--danger)" }}>{exchangeInvite}</span> 未通过管理员复核，请重新绑定</>
-                          : "绑定平台交易所邀请码完成合作归属核实，管理员复核通过后跟单免订阅（注册后可随时补填，通过后不可更改）"}
+                          : "绑定平台交易所邀请码完成合作归属核实，管理员复核通过后发放邀请奖励（注册后可随时补填，通过后不可更改）"}
                   </div>
                   {exchangeInviteStatus !== "approved" && exchangeInviteStatus !== "pending" && (
                     <form onSubmit={onBindExchangeInvite} style={{ display: "flex", gap: 12, alignItems: "flex-end" }}>

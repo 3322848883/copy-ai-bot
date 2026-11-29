@@ -35,6 +35,9 @@ PLATFORM_RULES: dict[str, dict] = {
     "referral_verify_hours": {"default": 24, "label": "邀请核实期", "unit": "h", "group": "邀请奖励"},
     "referral_abuse_trial_threshold": {"default": 3, "label": "刷单检测·试用订单阈值", "unit": "笔/h", "group": "邀请奖励"},
     "referral_abuse_verify_hours": {"default": 48, "label": "风控延长核实期", "unit": "h", "group": "邀请奖励"},
+    # ★ 邀请码奖励（交易所邀请码复核通过 / 命中平台池）：按指定套餐发放，留空不发放
+    "invite_reward_plan_id": {"default": "", "label": "邀请奖励套餐（留空=不发放）", "unit": "", "group": "邀请奖励", "str": True},
+    "invite_reward_days": {"default": 0, "label": "邀请奖励时长覆盖（0=按套餐时长）", "unit": "天", "group": "邀请奖励"},
     # 链上确认数
     "chain_confirm_trc20": {"default": 12, "label": "TRC-20 确认数", "unit": "块", "group": "链上确认"},
     "chain_confirm_bep20": {"default": 15, "label": "BEP-20 确认数", "unit": "块", "group": "链上确认"},

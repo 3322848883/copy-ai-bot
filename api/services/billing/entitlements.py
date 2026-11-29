@@ -9,7 +9,8 @@
 未登记的套餐按「1 个监控 + 5 个交易所账户 + 全部渠道」处理，避免误伤已购用户。
 
 无有效订阅 → max_bots=0、max_exchange_accounts=0、push_channels=[]。
-豁免用户（子账号 / 交易所邀请码复核通过）→ 不限额 + 全部渠道。
+豁免用户（平台合作子账号）→ 不限额 + 全部渠道。
+交易所邀请码复核通过 / 命中平台池改为按后台配置发放订阅奖励，权益随奖励套餐生效。
 """
 from __future__ import annotations
 
@@ -105,10 +106,8 @@ def entitlements_from_plan(plan: dict | None, *, exempt: bool = False) -> Entitl
 
 
 def _is_exempt(ident: Identity | None) -> bool:
-    if ident is None:
-        return False
-    invite_ok = bool(ident.exchange_invite_code and ident.exchange_invite_status == "approved")
-    return invite_ok or ident.identity_type == "sub_account"
+    # ★ 仅平台合作子账号免订阅；邀请码奖励已改为发放真实订阅（叠加顺延）
+    return bool(ident is not None and ident.identity_type == "sub_account")
 
 
 async def user_entitlement(db: AsyncSession, user_id: int) -> Entitlement:

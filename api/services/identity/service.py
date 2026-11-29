@@ -10,6 +10,7 @@ from api.core.errors import ConflictError, NotFoundError
 from api.models.exchange import ExchangeInviteCode, PlatformPool
 from api.models.user import Identity, User
 from api.services.audit.service import AuditService
+from api.services.settings import service as settings_svc
 
 ALLOWED_EXCHANGES = ("gate", "binance", "okx", "bybit", "bitget")
 
@@ -127,7 +128,7 @@ class IdentityService:
         )
         return identity
 
-    # ── ★ G27 交易所邀请码核实（选填，注册后可补填，绑定后待管理员复核，复核通过才免订阅）──
+    # ── ★ G27 交易所邀请码核实（选填，注册后可补填，绑定后待管理员复核，复核通过发放邀请奖励）──
     async def verify_and_bind_exchange_invite(
         self, user_id: int, exchange: str, code: str
     ) -> tuple[bool, str]:
@@ -180,7 +181,7 @@ class IdentityService:
 
     # ── ★ G06 平台池自动识别 ──
     async def auto_detect_platform_pool(self, user_id: int, invite_code: str) -> bool:
-        """命中 PlatformPool 且交易所匹配 → identity_type=sub_account（免订阅）。"""
+        """命中 PlatformPool 且交易所匹配 → 按后台配置发放邀请奖励（不再直接免订阅）。"""
         code = invite_code.strip().upper()
         pool = await self.db.scalar(
             select(PlatformPool).where(PlatformPool.invite_code == code, PlatformPool.is_active.is_(True))
@@ -190,18 +191,63 @@ class IdentityService:
 
         identity = await self._get_or_create(user_id)
         if identity.exchange is not None and identity.exchange == pool.exchange.lower():
-            identity.identity_type = "sub_account"
-            await self.db.commit()
+            reward = await self.grant_invite_reward(user_id, source="platform_pool")
             await self.audit.log(
                 actor_id=user_id,
-                action="identity.auto_mark_sub_account",
+                action="identity.platform_pool_hit",
                 target_type="identity",
                 target_id=user_id,
-                after={"pool_code": code, "exchange": pool.exchange},
+                after={"pool_code": code, "exchange": pool.exchange, "reward": reward},
                 reason="命中平台资源池（G06）",
             )
             return True
         return False
+
+    # ── ★ 邀请奖励发放（交易所邀请码复核通过 / 平台池命中）──
+    async def grant_invite_reward(self, user_id: int, source: str) -> dict | None:
+        """按后台「邀请奖励」配置发放指定套餐（叠加顺延），每用户仅发放一次。
+
+        - invite_reward_plan_id 为空 / 套餐不存在 → 不发放
+        - invite_reward_days > 0 → 覆盖套餐时长
+        - 已发放过（invite_reward_granted_at 非空）→ 直接跳过，避免重复点复核叠加
+        """
+        identity = await self._get_or_create(user_id)
+        if not identity.invite_reward_source:
+            identity.invite_reward_source = source
+        if identity.invite_reward_granted_at is not None:
+            await self.db.commit()
+            return None
+
+        plan_id = str(settings_svc.get_rule("invite_reward_plan_id") or "").strip()
+        plan = settings_svc.get_plan(plan_id) if plan_id else None
+        if plan is None or not plan.get("enabled", True):
+            await self.db.commit()
+            return None
+
+        override_days = int(settings_svc.get_rule("invite_reward_days") or 0)
+        days = override_days if override_days > 0 else int(plan["duration_days"])
+
+        from api.services.billing.service import BillingService
+
+        sub = await BillingService(self.db).grant_plan_subscription(user_id, plan_id, days)
+        identity.invite_reward_granted_at = datetime.now(timezone.utc)
+        await self.db.commit()
+
+        reward = {
+            "plan_id": plan_id,
+            "plan_name": plan.get("name") or plan_id,
+            "days": days,
+            "expires_at": sub.expires_at.isoformat() if sub.expires_at else None,
+            "source": source,
+        }
+        await self.audit.log(
+            actor_id=user_id,
+            action="identity.invite_reward_granted",
+            target_type="identity",
+            target_id=user_id,
+            after=reward,
+        )
+        return reward
 
     # ── 工具 ──
     def _guard_one_time_bind(self, identity: Identity) -> None:
@@ -210,7 +256,11 @@ class IdentityService:
         ★ 不能再用 invite_code 判断：该字段存的是用户自己的专属邀请码，
           注册/查看邀请码后即非空，会导致任何绑定都被误判为重复。
         """
-        if identity.inviter_id is not None or identity.identity_type == "sub_account":
+        if (
+            identity.inviter_id is not None
+            or identity.identity_type == "sub_account"
+            or identity.invite_reward_source == "platform_pool"
+        ):
             raise ConflictError("已绑定邀请码，不可重复绑定")
 
     async def _is_ancestor_of(self, ancestor_id: int, descendant_id: int) -> bool:
