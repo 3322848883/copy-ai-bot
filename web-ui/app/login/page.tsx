@@ -48,11 +48,13 @@ function LoginForm() {
   /** ★ M3 修复：回跳受保护页面（middleware 的 ?next= 参数，同源校验）。 */
   function redirectAfterLogin() {
     const next = searchParams.get("next");
-    if (next && next.startsWith("/") && !next.startsWith("//") && !next.includes(":")) {
-      router.push(next);
-      return;
-    }
-    router.push("/account");
+    const target =
+      next && next.startsWith("/") && !next.startsWith("//") && !next.includes(":")
+        ? next
+        : "/account";
+    // ★ 整页跳转（而非客户端路由）：Route Cache 会复用登录前的页面实例，
+    //   导致回首页仍显示访客预览/登录按钮，看起来"没识别登录状态"。
+    window.location.assign(target);
   }
 
   async function onSubmit(e: React.FormEvent) {

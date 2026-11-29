@@ -233,7 +233,8 @@ function RegisterForm() {
 
   function onFinish() {
     const target = next && next.startsWith("/") && !next.startsWith("//") && !next.includes(":") ? next : "/account";
-    router.push(target);
+    // ★ 整页跳转：避免复用注册前的缓存页面（否则仍显示未登录/访客态）
+    window.location.assign(target);
   }
 
   const inOnboarding = onbStep > 0;
