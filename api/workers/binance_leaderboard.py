@@ -64,6 +64,8 @@ def _profile_values(item30: dict, item7: dict | None = None, item90: dict | None
         "win_rate_all": _f(item30, "winRate"),
         "max_drawdown": _f(item30, "mdd"),
         "trading_days": days,
+        # ★ 带单收益额（USDT，榜单 pnl）；缺失为 None，避免后台按收益额筛选误判为 0
+        "profit_usdt": _f(item30, "pnl") if item30.get("pnl") not in (None, "") else None,
     }
 
 

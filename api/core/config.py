@@ -78,6 +78,20 @@ class Settings(BaseSettings):
     binance_warm_max_per_round: int = 2      # 单轮最多补采温源数
     binance_cold_max_per_round: int = 1      # 单轮最多补采冷源数
 
+    # ── OKX 跟单公开采集（httpx 直连 priapi/v5/ecotrade/public，无需登录）──
+    okx_enabled: bool = True
+    # ★ 公开带单榜自动入池（只进待选池，不自动上架）：每日发现时最多新增多少个未知带单员
+    okx_auto_pool_enabled: bool = True
+    okx_auto_pool_limit: int = 30
+    okx_rank_pages: int = 9          # 榜单页码（每页 20 人；9 页 ≈ 180 人）
+    # ★ 实时持仓差分间隔（秒）：仅已上架 OKX 策略；空快照不判平仓（见适配器说明）
+    okx_positions_interval: int = 20  # 已上架策略持仓轮询秒数（OKX 无成交推送，越小延迟越低）
+    okx_positions_max_traders: int = 50
+    okx_request_gap_s: float = 0.3   # 相邻请求最小间隔（实际随机 +0~0.5s）
+    okx_profile_limit: int = 200     # 单次画像任务最多处理交易员数
+    okx_closed_limit: int = 50       # 单次拉取平仓历史条数
+    okx_proxy_url: str = ""          # 空=直连（实测可直连；仅地区受限时显式配置，不复用币安代理）
+
     # ── 风控（默认值，后台可配置）──
     delay_redline_mode_a_ms: int = 10_000  # 模式 A 爬虫
     delay_redline_mode_b_ms: int = 5_000   # 模式 B WS

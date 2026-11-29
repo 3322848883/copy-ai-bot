@@ -131,5 +131,8 @@ class TraderProfile(Base):
     win_rate_all: Mapped[float] = mapped_column(Float, default=0)
     max_drawdown: Mapped[float] = mapped_column(Float, default=0)
     trading_days: Mapped[int] = mapped_column(Integer, default=0)
+    # ★ 带单收益额（USDT，榜单口径；OKX/币安公开榜单提供，Gate 为 detail 口径）。
+    #   None=该来源未提供（不能当 0，否则后台按收益额筛选会误杀）
+    profit_usdt: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     __table_args__ = (UniqueConstraint("trader_id", "snapshot_date", name="uq_trader_profile_date"),)

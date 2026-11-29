@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, Response
@@ -138,6 +139,8 @@ async def search_leaders(
     """
     if (exchange or "").strip().lower() == "binance":
         return await _search_binance_leaders(keyword, page, page_size)
+    if (exchange or "").strip().lower() == "okx":
+        return await _search_okx_leaders(keyword, page, page_size)
     settings = get_settings()
     if not settings.signal_session_enabled:
         return {"ok": False, "message": "signal_session 功能未启用", "items": []}
@@ -364,4 +367,125 @@ async def _search_binance_leaders(keyword: str, page: int, page_size: int) -> di
         "page_size": page_size,
         "source": "binance-leaderboard",
         "message": f"在币安榜单前 {BINANCE_SCAN_PAGES * 50} 名中找到 {len(items)} 个匹配",
+    }
+
+
+# ── OKX 公开搜索（无需登录） ─────────────────────────────────────────
+
+# 昵称模糊匹配最多扫描页数（每页 20，约覆盖榜单前 180 名）
+OKX_SCAN_PAGES = 9
+
+
+def _okx_looks_like_id(text: str) -> bool:
+    """uniqueName 形态：8~64 位字母数字（榜单为 16 位大写十六进制，也有纯数字）。"""
+    return bool(re.fullmatch(r"[0-9A-Za-z]{8,64}", text or ""))
+
+
+async def _okx_pooled_ids(trader_ids: list[str]) -> set[str]:
+    """查询已在待选池/已上架的 OKX trader_id（用于搜索结果的「已入池」状态）。"""
+    if not trader_ids:
+        return set()
+    from sqlalchemy import select
+
+    from api.db.session import get_session_factory
+    from api.models.signal import Trader
+
+    try:
+        async with get_session_factory()() as db:
+            rows = await db.execute(
+                select(Trader.trader_id).where(
+                    Trader.exchange == "okx", Trader.trader_id.in_(trader_ids)
+                )
+            )
+            return set(rows.scalars().all())
+    except Exception:  # noqa: BLE001 状态查询失败不影响搜索
+        return set()
+
+
+def _okx_item(trader, *, pooled: bool) -> dict:
+    """OkxRawTrader → 搜索结果（字段与 Gate/币安保持一致）。"""
+    return {
+        "leader_id": trader.trader_id,
+        "nick": trader.name or trader.trader_id,
+        "roi_30d": round(float(trader.roi_30d or 0), 2),
+        "win_rate_all": round(float(trader.win_rate_all or 0), 2),
+        "max_drawdown": round(float(trader.max_drawdown or 0), 2),
+        "followers": int(trader.followers or 0),
+        "is_follow": pooled,
+        "is_full": False,
+        "is_pooled": pooled,
+        "hide_position": None,
+        "abstract": None,
+    }
+
+
+async def _search_okx_leaders(keyword: str, page: int, page_size: int) -> dict:
+    """OKX 带单员搜索：昵称走公开榜单模糊匹配，uniqueName 精确匹配。
+
+    - 榜单顺序与发现任务同源（follow-rank），默认覆盖前 180 名
+    - 榜单外但 uniqueName 合法的交易员仍可搜到并直接加入待选池（指标留待回填）
+    """
+    from api.services.scraper.adapters.okx import OkxRawTrader, OkxScraper
+
+    kw = (keyword or "").strip()
+    if not kw:
+        return {"ok": False, "message": "请输入昵称或 uniqueName", "items": []}
+    scraper = OkxScraper()
+    try:
+        ranked = await scraper.fetch_top_traders(pages=OKX_SCAN_PAGES)
+        exact = [t for t in ranked if t.trader_id.lower() == kw.lower()]
+        if exact:
+            hits = exact
+        else:
+            hits = [t for t in ranked if kw.lower() in (t.name or "").lower()]
+        if not hits and _okx_looks_like_id(kw):
+            # 榜单外 uniqueName：精确校验该交易员是否存在
+            info = await scraper.fetch_trader_info(kw)
+            if info is not None:
+                trade_data = await scraper.fetch_trade_data(kw) or {}
+                try:
+                    followers = int(float(str(info.get("followerNum") or 0)))
+                except (TypeError, ValueError):
+                    followers = 0
+                try:
+                    win_rate = round(float(str(trade_data.get("winRatio") or 0)) * 100, 2)
+                except (TypeError, ValueError):
+                    win_rate = 0.0
+                hits = [OkxRawTrader(
+                    trader_id=kw,
+                    name=kw,
+                    followers=followers,
+                    win_rate_30d=win_rate,
+                    win_rate_all=win_rate,
+                )]
+                hits[0].raw["off_board"] = True
+    finally:
+        await scraper.close()
+
+    if not hits:
+        return {
+            "ok": False,
+            "message": (
+                f"未找到「{kw}」。OKX 支持昵称模糊匹配（榜单前 {OKX_SCAN_PAGES * 20} 名）"
+                "或 uniqueName 精确查询（详情页 URL 中的 16 位 ID）"
+            ),
+            "items": [],
+        }
+
+    pooled = await _okx_pooled_ids([t.trader_id for t in hits])
+    start = max(0, (max(1, page) - 1) * page_size)
+    page_hits = hits[start:start + page_size]
+    off_board = any((t.raw or {}).get("off_board") for t in page_hits)
+    return {
+        "ok": True,
+        "keyword": kw,
+        "items": [_okx_item(t, pooled=t.trader_id in pooled) for t in page_hits],
+        "page": page,
+        "page_size": page_size,
+        "source": "okx-search",
+        "message": (
+            "该交易员不在榜单前 180 名，暂无可展示指标；设为数据源后仍会回填画像/平仓历史"
+            if off_board
+            else f"在 OKX 榜单前 {OKX_SCAN_PAGES * 20} 名中找到 {len(hits)} 个匹配"
+        ),
     }

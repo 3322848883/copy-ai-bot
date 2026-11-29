@@ -19,13 +19,13 @@ type Strategy = {
 type Trader = {
   id: number; exchange: string; trader_id: string; name: string; roi_7d: number; roi_30d: number; roi_all: number;
   win_rate_all: number; max_drawdown: number; trading_days: number; followers: number; collector_ready?: boolean;
-  hide_position?: boolean | null;
+  hide_position?: boolean | null; profit_usdt?: number | null;
 };
 type SearchResult = {
   leader_id: number | string; nick: string; roi_30d: number; win_rate_all: number; max_drawdown: number;
   followers: number; is_follow: boolean; is_full: boolean; style?: string; abstract?: string;
   markets?: string[]; min_follow_amount?: string; max_follow_amount?: string;
-  hide_position?: boolean | null;
+  hide_position?: boolean | null; is_pooled?: boolean;
 };
 
 const EXCHANGES = ["全部", "GATE", "BINANCE", "OKX", "BYBIT", "BITGET"];
@@ -66,6 +66,9 @@ export default function AdminStrategiesPage() {
   const confirm = useConfirm();
   const toast = useToast();
   const [ex, setEx] = useState("全部");
+  // ★ 待选池筛选：最低 30 日收益率（%）与最低收益额（USDT），空=不限
+  const [minRoi, setMinRoi] = useState("");
+  const [minProfit, setMinProfit] = useState("");
   const [listed, setListed] = useState<Strategy[]>([]);
   const [pending, setPending] = useState<Trader[]>([]);
   const [session, setSession] = useState<{ state?: string; follow_count?: number } | null>(null);
@@ -83,7 +86,7 @@ export default function AdminStrategiesPage() {
   const [editDesc, setEditDesc] = useState("");
 
   const [searchKw, setSearchKw] = useState("");
-  const [searchEx, setSearchEx] = useState<"gate" | "binance">("gate");
+  const [searchEx, setSearchEx] = useState<"gate" | "binance" | "okx">("gate");
   const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
   const [searchMsg, setSearchMsg] = useState("");
   const [searching, setSearching] = useState(false);
@@ -95,28 +98,40 @@ export default function AdminStrategiesPage() {
   const [impName, setImpName] = useState("");
   const [importing, setImporting] = useState(false);
 
-  async function importSource(exchange: string, traderId: string, name?: string) {
-    if (!traderId) return;
+  async function importSource(exchange: string, traderId: string, name?: string): Promise<boolean> {
+    if (!traderId) return false;
     setImporting(true);
+    let ok = false;
     try {
       const r = await apiFetch<{ ok: boolean; message?: string; already_listed?: boolean; collector_ready?: boolean }>(
         "/admin/v1/signals/import",
         { method: "POST", body: JSON.stringify({ exchange, trader_id: traderId, name: name || "", followers: 0 }) },
         tokenStore.adminAccess,
       );
+      ok = !!r.ok;
       toast(r.ok ? "success" : "warn", r.message || (r.ok ? "已加入待选池，请在待选池完成审核上架" : "导入失败"));
-      setImpId("");
-      setImpName("");
-      load();
+      if (ok) {
+        setImpId("");
+        setImpName("");
+        load();
+      }
     } catch (e) {
       toast("error", e instanceof Error ? e.message : "导入失败");
     } finally {
       setImporting(false);
     }
+    return ok;
   }
 
-  const importFromSearch = (r: SearchResult) =>
-    importSource(searchEx, String(r.leader_id), r.nick);
+  const importFromSearch = async (r: SearchResult) => {
+    const ok = await importSource(searchEx, String(r.leader_id), r.nick);
+    // ★ 导入成功后原地标记「已入池」，避免重复点击（搜索结果不重新请求）
+    if (ok) {
+      setSearchResults((prev) =>
+        prev ? prev.map((x) => (String(x.leader_id) === String(r.leader_id) ? { ...x, is_pooled: true } : x)) : prev,
+      );
+    }
+  };
 
   const collectorTag = (t: { exchange?: string; collector_ready?: boolean }) =>
     t.collector_ready === false ? <span className="badge badge-warn">待接入采集</span> : null;
@@ -159,7 +174,15 @@ export default function AdminStrategiesPage() {
     load();
   }, [load, router]);
 
-  const pendingFiltered = ex === "全部" ? pending : pending.filter((t) => (t.exchange || "gate").toUpperCase() === ex);
+  const pendingFiltered = (ex === "全部" ? pending : pending.filter((t) => (t.exchange || "gate").toUpperCase() === ex))
+    .filter((t) => {
+      const roiFloor = parseFloat(minRoi);
+      if (!Number.isNaN(roiFloor) && (t.roi_30d ?? 0) < roiFloor) return false;
+      const profitFloor = parseFloat(minProfit);
+      // 收益额缺失（来源未提供）时，仅在设置了收益额下限时排除
+      if (!Number.isNaN(profitFloor) && (t.profit_usdt == null || t.profit_usdt < profitFloor)) return false;
+      return true;
+    });
   const listedFiltered = ex === "全部" ? listed : listed.filter((s) => (s.exchange || "gate").toUpperCase() === ex);
 
   async function setStatus(s: Strategy, status: string) {
@@ -346,14 +369,43 @@ export default function AdminStrategiesPage() {
           <div className="panel-title"><span className="sec-dot"></span>待选池（候选带单员）</div>
           <span className="panel-sub">/admin/v1/signals/pending · 门槛：胜率≥55% · 回撤≤30% · 带单≥30天（G04） · 仓位：公开→模式A可用，隐藏→仅模式B</span>
         </div>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
+          <span style={{ fontSize: 12, color: "var(--muted)" }}>筛选</span>
+          <input
+            className="input"
+            type="number"
+            style={{ width: 160 }}
+            value={minRoi}
+            onChange={(e) => setMinRoi(e.target.value)}
+            placeholder="最低收益率 30日（%）"
+          />
+          <input
+            className="input"
+            type="number"
+            style={{ width: 170 }}
+            value={minProfit}
+            onChange={(e) => setMinProfit(e.target.value)}
+            placeholder="最低收益额（USDT）"
+          />
+          <button
+            className="btn"
+            onClick={() => { setMinRoi(""); setMinProfit(""); }}
+            disabled={!minRoi && !minProfit}
+          >
+            重置
+          </button>
+          <span style={{ fontSize: 12, color: "var(--muted)" }}>
+            当前 {pendingFiltered.length} / {pending.length}
+          </span>
+        </div>
         <div style={{ overflowX: "auto" }}>
           <table className="ftx-table">
             <thead>
-              <tr><th className="num">#</th><th>带单员</th><th>仓位</th><th className="num">胜率</th><th className="num">最大回撤</th><th className="num">带单天数</th><th>门槛</th><th className="num">跟单人数</th><th>操作</th></tr>
+              <tr><th className="num">#</th><th>带单员</th><th>仓位</th><th className="num">胜率</th><th className="num">30日收益</th><th className="num">收益额</th><th className="num">最大回撤</th><th className="num">带单天数</th><th>门槛</th><th className="num">跟单人数</th><th>操作</th></tr>
             </thead>
             <tbody>
               {pendingFiltered.length === 0 && (
-                <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--muted)" }}>暂无待选带单员</td></tr>
+                <tr><td colSpan={11} style={{ textAlign: "center", color: "var(--muted)" }}>暂无待选带单员</td></tr>
               )}
               {pendingFiltered.map((t, idx) => {
                 const passed = gatePassed(t);
@@ -370,6 +422,10 @@ export default function AdminStrategiesPage() {
                     </td>
                     <td><PosBadge hide={t.hide_position} /></td>
                     <td className="num" style={{ color: t.win_rate_all >= 55 ? "var(--success)" : "var(--danger)" }}>{t.win_rate_all.toFixed(1)}%</td>
+                    <td className="num" style={{ color: t.roi_30d >= 0 ? "var(--success)" : "var(--danger)" }}>{t.roi_30d >= 0 ? "+" : ""}{t.roi_30d.toFixed(1)}%</td>
+                    <td className="num" style={{ color: (t.profit_usdt ?? 0) >= 0 ? "var(--success)" : "var(--danger)" }}>
+                      {t.profit_usdt == null ? "-" : `${t.profit_usdt >= 0 ? "+" : ""}${Math.round(t.profit_usdt).toLocaleString()}`}
+                    </td>
                     <td className="num" style={{ color: t.max_drawdown > 30 ? "var(--danger)" : undefined }}>{t.max_drawdown.toFixed(1)}%</td>
                     <td className="num" style={{ color: t.trading_days < 30 ? "var(--danger)" : undefined }}>{t.trading_days}</td>
                     <td>
@@ -404,14 +460,14 @@ export default function AdminStrategiesPage() {
           <select className="select" style={{ width: 150 }} value={impEx} onChange={(e) => setImpEx(e.target.value.toLowerCase())}>
             {EXCHANGES.filter((e) => e !== "全部").map((e) => (
               <option key={e} value={e.toLowerCase()}>
-                {e} {e === "GATE" || e === "BINANCE" ? "" : "(待接入采集)"}
+                {e} {e === "GATE" || e === "BINANCE" || e === "OKX" ? "" : "(待接入采集)"}
               </option>
             ))}
           </select>
           <input
             className="input"
             style={{ flex: 1, maxWidth: 260 }}
-            placeholder={impEx === "binance" ? "币安 portfolioId（纯数字，如 5075281354358777856）" : "带单员 ID（如 Gate leader_id）"}
+            placeholder={impEx === "binance" ? "币安 portfolioId（纯数字，如 5075281354358777856）" : impEx === "okx" ? "OKX uniqueName（如 E1E1885A7FC500D3）" : "带单员 ID（如 Gate leader_id）"}
             value={impId}
             onChange={(e) => setImpId(e.target.value)}
           />
@@ -421,7 +477,7 @@ export default function AdminStrategiesPage() {
           </button>
         </div>
         <div style={{ color: "var(--muted)", fontSize: 12, marginTop: 8 }}>
-          提示：GATE 自动采集带单广场；BINANCE 每日同步官方带单榜，新面孔自动进入待选池（只入池、不自动上架）。币安手动导入时会先用官方接口校验 portfolioId，通过后自动触发后台回填（昵称、收益曲线、平仓历史，约 1 分钟可用）；其余交易所仅人工录入待选池。
+          提示：GATE 自动采集带单广场；BINANCE 每日同步官方带单榜；OKX 每日同步公开带单榜（01:30），新面孔自动进入待选池（只入池、不自动上架）。币安手动导入时会先用官方接口校验 portfolioId，通过后自动触发后台回填（昵称、收益曲线、平仓历史，约 1 分钟可用）；OKX 导入后自动回填画像与平仓历史；其余交易所仅人工录入待选池。
         </div>
       </div>
 
@@ -509,12 +565,13 @@ export default function AdminStrategiesPage() {
       <div className="panel">
         <div className="panel-hdr">
           <div className="panel-title"><span className="sec-dot"></span>搜索带单员</div>
-          <span className="panel-sub">signal-session/search · Gate 按昵称/ID 查；币安按昵称（榜单）或 portfolioId 查</span>
+          <span className="panel-sub">signal-session/search · Gate 按昵称/ID；币安按昵称（榜单）或 portfolioId；OKX 按昵称（榜单前 180）或 uniqueName</span>
         </div>
         <div style={{ display: "flex", gap: 10, marginBottom: 12 }}>
-          <select className="select" style={{ width: 130 }} value={searchEx} onChange={(e) => { setSearchEx(e.target.value as "gate" | "binance"); setSearchResults(null); setSearchMsg(""); }}>
+          <select className="select" style={{ width: 130 }} value={searchEx} onChange={(e) => { setSearchEx(e.target.value as "gate" | "binance" | "okx"); setSearchResults(null); setSearchMsg(""); }}>
             <option value="gate">GATE</option>
             <option value="binance">BINANCE</option>
+            <option value="okx">OKX</option>
           </select>
           <input
             className="input"
@@ -522,7 +579,13 @@ export default function AdminStrategiesPage() {
             value={searchKw}
             onChange={(e) => setSearchKw(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && onSearch()}
-            placeholder={searchEx === "binance" ? "昵称（榜单前 300 名）或 portfolioId，如 4908633203782592768" : "输入带单员昵称或 ID，如：风懃"}
+            placeholder={
+              searchEx === "binance"
+                ? "昵称（榜单前 300 名）或 portfolioId，如 4908633203782592768"
+                : searchEx === "okx"
+                  ? "昵称（榜单前 180 名）或 uniqueName，如 E1E1885A7FC500D3"
+                  : "输入带单员昵称或 ID，如：风懃"
+            }
           />
           <button className="btn btn-primary" onClick={onSearch} disabled={searching || !searchKw.trim()}>
             {searching ? "搜索中…" : "搜索"}
@@ -548,11 +611,21 @@ export default function AdminStrategiesPage() {
                       <td className="num">{r.max_drawdown.toFixed(1)}%</td>
                       <td className="num">{r.followers}</td>
                       <td>
-                        {r.is_follow ? <span style={{ color: "var(--success)" }}>已跟单</span> : r.is_full ? <span style={{ color: "var(--warning)" }}>已满员</span> : <span style={{ color: "var(--muted)" }}>未跟单</span>}
+                        {r.is_pooled
+                          ? <span style={{ color: "var(--success)" }}>已入池</span>
+                          : r.is_follow
+                            ? <span style={{ color: "var(--success)" }}>已跟单</span>
+                            : r.is_full
+                              ? <span style={{ color: "var(--warning)" }}>已满员</span>
+                              : <span style={{ color: "var(--muted)" }}>未跟单</span>}
                       </td>
                       <td>
-                        <button className="action-link" disabled={importing} onClick={() => importFromSearch(r)}>
-                          设为数据源
+                        <button
+                          className="action-link"
+                          disabled={importing || r.is_pooled}
+                          onClick={() => importFromSearch(r)}
+                        >
+                          {r.is_pooled ? "已入池" : "设为数据源"}
                         </button>
                       </td>
                     </tr>

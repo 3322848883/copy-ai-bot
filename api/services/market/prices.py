@@ -15,6 +15,7 @@ from api.core.config import get_settings
 
 GATE_TICKERS_URL = "https://api.gateio.ws/api/v4/futures/usdt/tickers"
 BINANCE_TICKERS_URL = "https://fapi.binance.com/fapi/v1/ticker/price"
+OKX_TICKERS_URL = "https://www.okx.com/api/v5/market/tickers"
 SNAPSHOT_TTL_S = 5.0
 
 # exchange -> (fetched_at, {统一符号: 最新价})
@@ -66,23 +67,52 @@ def parse_binance_tickers(rows: list[dict] | None) -> dict[str, float]:
 
 def _proxy(exchange: str) -> str | None:
     settings = get_settings()
-    raw = settings.binance_proxy_url if exchange == "binance" else settings.gate_ws_proxy_url
-    return raw or None
+    if exchange == "binance":
+        return settings.binance_proxy_url or None
+    if exchange == "okx":
+        return settings.okx_proxy_url or None
+    return settings.gate_ws_proxy_url or None
+
+
+def parse_okx_tickers(rows: list[dict] | None) -> dict[str, float]:
+    """OKX v5 tickers → {统一符号: last}（仅 USDT 永续）。"""
+    out: dict[str, float] = {}
+    for row in rows or []:
+        inst_id = str(row.get("instId") or "")
+        if not inst_id.endswith("-USDT-SWAP"):
+            continue
+        try:
+            last = float(row.get("last") or 0)
+        except (TypeError, ValueError):
+            continue
+        if last > 0:
+            out[f"{inst_id[: -len('-USDT-SWAP')]}_USDT"] = last
+    return out
 
 
 async def _fetch_snapshot(exchange: str) -> dict[str, float]:
-    url = BINANCE_TICKERS_URL if exchange == "binance" else GATE_TICKERS_URL
+    if exchange == "binance":
+        url = BINANCE_TICKERS_URL
+    elif exchange == "okx":
+        url = OKX_TICKERS_URL
+    else:
+        url = GATE_TICKERS_URL
     kwargs: dict = {"timeout": httpx.Timeout(8.0)}
+    if exchange == "okx":
+        kwargs["params"] = {"instType": "SWAP"}
     proxy = _proxy(exchange)
     if proxy:
         kwargs["proxy"] = proxy
     async with httpx.AsyncClient(**kwargs) as client:
         resp = await client.get(url)
         resp.raise_for_status()
-        rows = resp.json()
-    if not isinstance(rows, list):
+        payload = resp.json()
+    if exchange == "okx":
+        rows = (payload.get("data") if isinstance(payload, dict) else None) or []
+        return parse_okx_tickers(rows if isinstance(rows, list) else [])
+    if not isinstance(payload, list):
         return {}
-    return parse_binance_tickers(rows) if exchange == "binance" else parse_gate_tickers(rows)
+    return parse_binance_tickers(payload) if exchange == "binance" else parse_gate_tickers(payload)
 
 
 async def get_prices(symbols: list[str], exchange: str = "binance") -> dict[str, float]:

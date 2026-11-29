@@ -33,12 +33,15 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
-  # 币安采集走主机代理中继（容器内直连 binance.com 不可用）
+  # 币安采集：实测容器内可直连 binance.com（200/0.6~1.8s），
+  # ★ 不再强制走主机中继 17897——该中继是主机手工进程，未启动时会让全部源
+  #   「浏览器兜底 → Page.evaluate Failed to fetch」，采集彻底中断。
+  #   如需走 Clash（本机 127.0.0.1:7897），先启动 scripts/proxy_relay.py 再填回。
   binance-poller:
     environment:
       DEBUG: "false"
-      BROWSER_PROXY_URL: http://host.docker.internal:17897
-      BINANCE_PROXY_URL: http://host.docker.internal:17897
+      BROWSER_PROXY_URL: ""
+      BINANCE_PROXY_URL: ""
     extra_hosts:
       - "host.docker.internal:host-gateway"
 

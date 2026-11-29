@@ -28,6 +28,8 @@ celery_app = Celery(
         "api.workers.binance_history",
         # ★ 币安带单榜画像同步（榜单口径 ROI/胜率/回撤，每日 01:10）
         "api.workers.binance_leaderboard",
+        # ★ OKX 公开跟单采集（发现/画像/平仓历史/实时持仓差分）
+        "api.workers.okx_signal",
     ],
 )
 
@@ -56,6 +58,25 @@ celery_app.conf.update(
             "task": "profile.sync_binance_leaderboard",
             "schedule": crontab(hour="1", minute="10"),
             "options": {"expires": 60 * 30},
+        },
+        # ★ OKX 公开带单榜自动入池（01:30，错开币安榜单 01:10）：只进待选池，不自动上架
+        "okx-discover": {
+            "task": "okx.discover",
+            "schedule": crontab(hour="1", minute="30"),
+            "options": {"expires": 60 * 30},
+        },
+        # ★ OKX 画像 + 平仓历史回补（每 6 小时，错开 Gate 整点/17/47 分任务）
+        "okx-profile": {
+            "task": "okx.profile",
+            "schedule": crontab(hour="*/6", minute="23"),
+            "options": {"expires": 60 * 50},
+        },
+        # ★ OKX 已上架策略实时持仓差分（默认 20s；OKX 无成交推送，轮询即延迟）
+        #   expires 必须小于调度间隔，避免上一轮未跑完时任务堆积
+        "okx-positions": {
+            "task": "okx.positions",
+            "schedule": float(settings.okx_positions_interval),
+            "options": {"expires": max(5, int(settings.okx_positions_interval) - 2)},
         },
         # ★ M2 T2.1：公开带单广场采集（每 30 分钟）
         #   ★ 相位修复（2026-08-20）：原 timedelta 1800s 相位随 beat 启动时刻漂移，

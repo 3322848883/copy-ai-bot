@@ -523,6 +523,9 @@ class StrategyService:
                 if not raw:
                     # ★ 币安交易员：binance_poller 每轮写持仓快照（含名义/保证金/杠杆）
                     raw = await r.get(f"binance:leader:live_pos:{trader_id}")
+                if not raw:
+                    # ★ OKX：okx.positions 每 60s 写持仓快照（含名义/保证金/杠杆）
+                    raw = await r.get(f"okx:leader:live_pos:{trader_id}")
             finally:
                 await r.aclose()
             if not raw:

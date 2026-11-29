@@ -50,8 +50,9 @@ STRATEGY_RISK_DEFAULTS = {
 }
 
 # ★ M6 T8：当前已具备「信号源采集适配器」的交易所
-#   gate=快照差分；binance=成交驱动（2026-11 移植）；其余所仅支持人工导入待选池。
-COLLECTOR_READY_EXCHANGES = {"gate": True, "binance": True}
+#   gate=快照差分；binance=成交驱动（2026-11 移植）；okx=公开持仓快照差分（2026-11-29）
+#   其余所仅支持人工导入待选池。
+COLLECTOR_READY_EXCHANGES = {"gate": True, "binance": True, "okx": True}
 
 
 def _redis():
@@ -119,6 +120,8 @@ async def pending_list(exchange: str = Query(""), db: DbDep = None, _admin=Depen
                 "win_rate_all": profile.win_rate_all if profile else 0,
                 "max_drawdown": profile.max_drawdown if profile else 0,
                 "trading_days": profile.trading_days if profile else 0,
+                # ★ 带单收益额（USDT）；None=该来源未提供（后台筛选时不计入 0）
+                "profit_usdt": profile.profit_usdt if profile else None,
                 "followers": trader.followers or 0,
                 # ★ 仓位公开状态（Gate is_hide）：True=隐藏（公开采集拿不到仓位，上架只能模式B）
                 "hide_position": trader.hide_position,
@@ -346,6 +349,19 @@ async def import_source(body: ImportIn, db: DbDep = None, admin=Depends(require_
             logging.getLogger("signal-saas.admin").warning(
                 "binance backfill 触发失败 %s: %s", trader_id, exc
             )
+    # ★ OKX：导入即触发定向画像/平仓回填（只刷新该 uniqueName）
+    elif exchange == "okx":
+        try:
+            from api.workers.okx_signal import sync_okx_profiles
+
+            sync_okx_profiles.delay(only=trader_id)
+            backfill_triggered = True
+        except Exception as exc:  # noqa: BLE001
+            import logging
+
+            logging.getLogger("signal-saas.admin").warning(
+                "okx backfill 触发失败 %s: %s", trader_id, exc
+            )
 
     await AuditService(db).log(
         actor_id=admin["id"], action="signal_source.import",
@@ -364,6 +380,8 @@ async def import_source(body: ImportIn, db: DbDep = None, admin=Depends(require_
         "message": (
             f"已加入 BINANCE 待选池，已触后台回填（昵称/收益曲线约 1 分钟可用）"
             if exchange == "binance" and backfill_triggered
+            else f"已加入 OKX 待选池，已触后台回填（昵称/画像/平仓历史约 1 分钟可用）"
+            if exchange == "okx" and backfill_triggered
             else f"已加入 {exchange.upper()} 待选池，请在待选池完成审核上架"
         ),
     }
@@ -478,39 +496,97 @@ class StrategyRiskIn(BaseModel):
 
 class SyncIn(BaseModel):
     trader_id: str | None = None  # 指定同步单个带单员；空则全量（后台异步）
+    exchange: str | None = None  # gate/binance/okx；缺省按 trader_id 反查
 
 
 @router.post("/sync")
 async def sync_profiles(body: SyncIn, db: DbDep = None, admin=Depends(require_admin)) -> dict:
-    """★ 同步画像（后台「同步画像」按钮）：单带单员同步执行；全量投递 Celery 后台。"""
-    from api.core.errors import ValidationError
+    """★ 同步画像（后台「同步画像」按钮）：按交易所分发，支持 Gate / OKX / 币安。"""
+    from sqlalchemy import select
 
-    from api.workers.tasks_profile import run_sync_one_sync
+    from api.models.signal import Trader
 
     await AuditService(db).log(
         actor_id=admin["id"], action="strategy.sync_profile",
         target_type="strategy", target_id=body.trader_id or "all",
-        after={"trader_id": body.trader_id},
+        after={"trader_id": body.trader_id, "exchange": body.exchange},
     )
     if body.trader_id:
+        exchange = (body.exchange or "").strip().lower()
+        if not exchange:
+            # 未传交易所：按 trader_id 反查（同一 ID 可能存在于多个交易所，取最新）
+            row = (
+                await db.execute(
+                    select(Trader)
+                    .where(Trader.trader_id == body.trader_id)
+                    .order_by(Trader.id.desc())
+                    .limit(1)
+                )
+            ).scalars().first()
+            exchange = (row.exchange if row else "gate").lower()
+        # ★ OKX：榜单/统计 + 平仓历史，接口轻量可直接同步执行
+        if exchange == "okx":
+            from api.workers.okx_signal import run_okx_profile
+
+            try:
+                result = await run_okx_profile(only=body.trader_id)
+                return {
+                    "mode": "one",
+                    "exchange": "okx",
+                    "result": {"trader_id": body.trader_id, "updated": result.get("profiled", 0) > 0, **result},
+                }
+            except Exception as exc:  # noqa: BLE001 单个失败返回原因，不炸接口
+                return {
+                    "mode": "one",
+                    "exchange": "okx",
+                    "result": {"trader_id": body.trader_id, "updated": False, "reason": str(exc)},
+                }
+        # ★ 币安：官方历史回填任务（画像由榜单任务负责，单次回填平仓/曲线）
+        if exchange == "binance":
+            try:
+                from api.workers.binance_history import backfill_binance_history
+
+                backfill_binance_history.delay(trader_id=body.trader_id, max_pages=3)
+                return {
+                    "mode": "one",
+                    "exchange": "binance",
+                    "async": True,
+                    "result": {"trader_id": body.trader_id, "updated": False, "note": "已触发后台回填，约 1 分钟可用"},
+                }
+            except Exception as exc:  # noqa: BLE001
+                return {
+                    "mode": "one",
+                    "exchange": "binance",
+                    "result": {"trader_id": body.trader_id, "updated": False, "reason": str(exc)},
+                }
+        # Gate（默认）：详情 + 画像
+        from api.workers.tasks_profile import run_sync_one_sync
+
         try:
             result = await run_sync_one_sync(body.trader_id)
         except Exception as exc:  # noqa: BLE001 单个失败返回原因，不炸接口
             result = {"trader_id": body.trader_id, "updated": False, "reason": str(exc)}
-        return {"mode": "one", "result": result}
-    # 全量：优先投递 Celery 后台任务；broker 不可用时降级同步执行 top 50
+        return {"mode": "one", "exchange": "gate", "result": result}
+    # 全量：三类交易所分别投递后台任务（Gate 每日快照 / OKX 画像 / 币安榜单）
     try:
         from api.workers.celery_app import celery_app
 
-        task = celery_app.send_task("profile.sync_daily", kwargs={"limit": 50})
-        return {"mode": "all", "async": True, "task_id": getattr(task, "id", None)}
-    except Exception:  # noqa: BLE001 broker 不可用 → 同步降级
-        import asyncio
-
+        task_ids = {
+            "gate": getattr(celery_app.send_task("profile.sync_daily", kwargs={"limit": 50}), "id", None),
+            "okx": getattr(celery_app.send_task("okx.profile"), "id", None),
+            "binance": getattr(celery_app.send_task("profile.sync_binance_leaderboard"), "id", None),
+        }
+        return {"mode": "all", "async": True, "task_ids": task_ids}
+    except Exception:  # noqa: BLE001 broker 不可用 → 同步降级（Gate + OKX）
+        from api.workers.okx_signal import run_okx_profile
         from api.workers.tasks_profile import run_sync_daily
 
-        count = asyncio.run(run_sync_daily(50))
-        return {"mode": "all", "async": False, "count": count, "note": "broker 不可用，已同步降级"}
+        count = await run_sync_daily(50)
+        okx = await run_okx_profile()
+        return {
+            "mode": "all", "async": False, "count": count, "okx": okx,
+            "note": "broker 不可用，已同步降级（币安需等定时任务）",
+        }
 
 
 @router.get("/{strategy_id}/risk")

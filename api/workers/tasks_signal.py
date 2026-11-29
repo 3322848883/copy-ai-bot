@@ -571,6 +571,11 @@ async def _save_profile(store, trader) -> None:
         win_rate_all=float(getattr(trader, "win_rate_all", 0) or 0),
         max_drawdown=float(getattr(trader, "max_drawdown", 0) or 0),
         trading_days=int(getattr(trader, "trading_days", 0) or 0),
+        profit_usdt=(
+            float(trader.profit_usdt)
+            if getattr(trader, "profit_usdt", None) is not None
+            else None
+        ),
     )
 
 
@@ -587,6 +592,9 @@ async def _save_followed_profile(store, trader, leader: dict) -> None:
         win_rate_all=float(leader.get("win_rate_all") or 0),
         max_drawdown=float(leader.get("max_drawdown") or 0),
         trading_days=int(leader.get("trading_days") or 0),
+        profit_usdt=(
+            float(leader["profit_usdt"]) if leader.get("profit_usdt") is not None else None
+        ),
     )
 
 
@@ -935,7 +943,10 @@ async def _backfill_profit_chart(db, trader_db_id: int, gate_trader_id: str, scr
 
 # ── ★ 需求补充：定时刷新所有已上架(listed)策略画像，保证策略广场数据新鲜 ──
 async def _refresh_listed_profiles() -> dict[str, int]:
-    """遍历 status='listed' 的策略，逐一带单员拉最新详情并 upsert 当日画像。
+    """遍历 status='listed' 的 Gate 策略，逐一带单员拉最新详情并 upsert 当日画像。
+
+    ★ 仅处理 Gate：OKX / 币安分别由 okx.profile（6h）与币安 poller/回填任务维护，
+      混入 Gate 详情接口会把 OKX uid 当 Gate leader_id 请求（必然 missing）。
 
     与每日快照(profile.sync_daily，top50)互补：这里按「实际已上架」精确刷新，
     即便带单员不在排行榜前列也能保持广场数据新鲜。
@@ -974,7 +985,7 @@ async def _refresh_listed_profiles() -> dict[str, int]:
                 (await db.execute(
                     select(Trader, Strategy)
                     .join(Strategy, Strategy.trader_id == Trader.id)
-                    .where(Strategy.status == "listed")
+                    .where(Strategy.status == "listed", Trader.exchange == "gate")
                 ))
                 .all()
             )

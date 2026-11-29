@@ -3,6 +3,7 @@
 数据源（与详情页持仓同源，均为 Redis 缓存）：
   - Gate  `gate:leader:live_pos:{tid}`    → 含真实 margin（保证金）
   - 币安  `binance:leader:live_pos:{tid}` → 无 margin / 杠杆（公开接口不提供）
+  - OKX   `okx:leader:live_pos:{tid}`     → 含 margin / 杠杆 / 名义价值
 
 口径（不臆造）：
   - `unrealized_pnl_usdt` = Σ 未实现盈亏（真实值）
@@ -17,8 +18,8 @@ import time
 from dataclasses import asdict, dataclass
 
 LIVE_POS_TTL_S = 2400
-# 交易所隔离：币安交易员用币安成本/行情，Gate 交易员用 Gate 成本/行情
-_EXCHANGES: tuple[str, ...] = ("gate", "binance")
+# 交易所隔离：币安交易员用币安成本/行情，Gate 交易员用 Gate 成本/行情，OKX 用自身缓存
+_EXCHANGES: tuple[str, ...] = ("gate", "binance", "okx")
 
 
 @dataclass

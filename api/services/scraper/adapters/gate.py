@@ -62,6 +62,8 @@ class RawTrader:
     win_rate_all: float = 0.0
     max_drawdown: float = 0.0
     trading_days: int = 0
+    # ★ 带单收益额（USDT）：leader/list 或 detail.profit 提供；None=接口未返回
+    profit_usdt: float | None = None
     # ★ 带单员是否隐藏当前持仓（detail config.is_hide）：决定上架模式——
     #   公开仓位→模式A（公开广场采集跟单）；隐藏→模式B（绑定 API 镜像跟单）
     hide_position: bool | None = None
@@ -71,7 +73,6 @@ class RawTrader:
 @dataclass
 class RawPosition:
     """带单员实时持仓（→ 信号源）。"""
-
     trader_id: str
     symbol: str
     side: str  # long / short
@@ -80,6 +81,30 @@ class RawPosition:
     entry_price: float = 0.0
     opened_at: datetime | None = None
     raw: dict = field(default_factory=dict)
+
+
+# ★ 收益额字段候选（不同接口/版本命名不一致）：只取第一个可解析的数值；
+#   -1 是 Gate 的「收益重置/无数据」哨兵，不可当真实亏损展示。
+#   榜单行可能是 rate 口径，故只认明确 amount 命名的键；detail.profit 允许裸 profit。
+_PROFIT_KEYS = ("total_profit", "profit", "profit_amount", "total_income", "accumulated_profit", "total_pnl", "pnl")
+_EXPLICIT_PROFIT_KEYS = ("total_profit", "profit_amount", "total_income", "accumulated_profit", "total_pnl", "pnl")
+
+
+def _profit_amount(source: dict | None, *, allow_generic: bool = True) -> float | None:
+    if not isinstance(source, dict):
+        return None
+    for key in (_PROFIT_KEYS if allow_generic else _EXPLICIT_PROFIT_KEYS):
+        raw = source.get(key)
+        if raw is None or raw == "":
+            continue
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            continue
+        if value == -1:
+            continue
+        return value
+    return None
 
 
 class GateScraper:
@@ -399,6 +424,7 @@ class GateScraper:
                         t.win_rate_30d = detail.get("win_rate_30d") or t.win_rate_30d
                         t.win_rate_all = detail.get("win_rate_all") or 0
                         t.max_drawdown = detail.get("max_drawdown") or t.max_drawdown
+                        t.profit_usdt = detail.get("profit_usdt") if detail.get("profit_usdt") is not None else t.profit_usdt
                         t.followers = detail.get("followers") or t.followers
                         t.trading_days = detail.get("trading_days") or t.trading_days
                         t.hide_position = detail.get("hide_position")
@@ -922,6 +948,8 @@ class GateScraper:
             "win_rate_30d": self._to_pct(profit.get("month_win_rate")),
             "win_rate_all": round(win_num / total * 100, 1) if total else 0.0,
             "max_drawdown": self._to_pct(profit.get("max_drawdown")),  # 全周期回撤
+            # ★ 带单收益额（USDT）：detail.profit 内的累计收益字段，接口未提供为 None
+            "profit_usdt": _profit_amount(profit),
             "followers": profit.get("curr_follow_num") or 0,  # 真实当前跟单人数
             "trading_days": int(profit.get("duration_day") or 0),  # 带单天数
             "is_follow": bool(config.get("is_self")) or False,
@@ -1101,6 +1129,7 @@ class GateScraper:
             win_rate_30d=float(it.get("win_rate") or 0) * 100,  # 月胜率
             max_drawdown=float(it.get("max_drawdown") or 0) * 100,  # 月回撤
             trading_days=int(it.get("leading_days") or 0),
+            profit_usdt=_profit_amount(it, allow_generic=False),
             raw=it,
         )
 
