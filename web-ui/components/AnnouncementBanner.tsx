@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { useWsChannel } from "@/components/WsProvider";
 
-type Announcement = { id: number; title: string; body: string | null; level: string; pinned: boolean; published_at?: string | null };
+type Announcement = { id: number; title: string; body: string | null; level: string; display_type?: string; pinned: boolean; published_at?: string | null };
 
 const DISMISS_KEY = "ss_ann_dismissed";
 
@@ -24,8 +24,8 @@ export default function AnnouncementBanner() {
 
   const load = useCallback(async () => {
     try {
-      const r = await apiFetch<{ items: Announcement[] }>("/v1/announcements?limit=1");
-      const top = r.items[0] ?? null;
+      const r = await apiFetch<{ items: Announcement[] }>("/v1/announcements?limit=20");
+      const top = r.items.find((a) => (a.display_type ?? "banner") !== "popup") ?? null;
       setAnn(top);
       if (top) setExpanded(top.level === "critical" || top.level === "warning");
     } catch {
@@ -43,6 +43,7 @@ export default function AnnouncementBanner() {
   useWsChannel("announcement.new", useCallback((data: unknown) => {
     const a = data as Announcement;
     if (!a || typeof a.id !== "number") return;
+    if ((a.display_type ?? "banner") === "popup") return;
     setAnn(a);
     setExpanded(true);
     if (typeof window !== "undefined") {

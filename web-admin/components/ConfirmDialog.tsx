@@ -31,8 +31,8 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
     <ConfirmContext.Provider value={confirm}>
       {children}
       {state && (
-        <div style={{ position: "fixed", inset: 0, zIndex: 2000, background: "rgba(0,0,0,0.65)", display: "grid", placeItems: "center" }}>
-          <div style={{ width: 420, maxWidth: "90vw", background: "#111d35", border: "1px solid var(--rule)", borderRadius: 12, padding: 24, boxShadow: "0 12px 40px rgba(0,0,0,0.5)" }}>
+        <div style={{ position: "fixed", inset: 0, zIndex: 2000, background: "var(--overlay-bg)", display: "grid", placeItems: "center", padding: 16 }}>
+          <div style={{ width: 420, maxWidth: "90vw", background: "var(--surface-overlay)", border: "1px solid var(--rule)", borderRadius: 12, padding: 24, boxShadow: "var(--shadow-lg)" }}>
             <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 10 }}>{state.title}</div>
             <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 22, whiteSpace: "pre-wrap", lineHeight: 1.6 }}>{state.message}</div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
@@ -42,7 +42,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
                 style={{
                   padding: "8px 18px", fontSize: 13, border: "none",
                   background: state.danger ? "var(--danger)" : "var(--accent)",
-                  color: "#fff", fontWeight: 600,
+                  color: "var(--accent-contrast)", fontWeight: 600,
                 }}
                 onClick={() => close(true)}
               >

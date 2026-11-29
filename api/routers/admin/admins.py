@@ -122,6 +122,9 @@ async def create_admin(body: CreateIn, db: DbDep = None, admin=Depends(require_a
     if await db.scalar(select(User).where(User.email == email)):
         raise ConflictError("该邮箱已被注册")
 
+    from api.services.user_profile import default_nickname, generate_public_uid, random_avatar
+
+    public_uid = await generate_public_uid(db)
     user = User(
         email=email,
         password_hash=hash_password(body.password),
@@ -129,6 +132,9 @@ async def create_admin(body: CreateIn, db: DbDep = None, admin=Depends(require_a
         role=body.role,
         risk_disclosure_accepted=True,
         admin_note=(body.admin_note or "").strip() or None,
+        public_uid=public_uid,
+        nickname=default_nickname(email, public_uid),
+        avatar=random_avatar(),
     )
     db.add(user)
     await db.commit()

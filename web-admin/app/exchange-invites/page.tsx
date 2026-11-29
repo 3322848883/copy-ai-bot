@@ -163,7 +163,7 @@ export default function AdminExchangeInvitesPage() {
                 <tr key={c.id}>
                   <td style={{ fontFamily: "var(--font-geist-mono), monospace" }}>{c.code}</td>
                   <td>
-                    <span className="net-tag" style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 9, padding: "1px 8px", borderRadius: 2, border: "1px solid", color: "#00d4aa", borderColor: "rgba(0,212,170,0.4)" }}>{EX_LABEL[c.exchange] || c.exchange.toUpperCase()}</span>
+                    <span className="net-tag" style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 9, padding: "1px 8px", borderRadius: 2, border: "1px solid", color: "var(--accent)", borderColor: "var(--admin-red-border)" }}>{EX_LABEL[c.exchange] || c.exchange.toUpperCase()}</span>
                   </td>
                   <td className="sub-ref">{c.remark || "—"}</td>
                   <td className="num">{c.bind_count.toLocaleString()}</td>
@@ -172,7 +172,7 @@ export default function AdminExchangeInvitesPage() {
                   <td className="sub-ref">{c.created_at ? new Date(c.created_at).toLocaleDateString("zh-CN") : "—"}</td>
                   <td>
                     <button className={`btn btn-${c.status === "active" ? "secondary" : "primary"} btn-sm`} style={{ marginRight: 6 }} onClick={() => toggle(c)}>{c.status === "active" ? "停用" : "启用"}</button>
-                    <button className="btn btn-secondary btn-sm" style={{ color: "#f87171" }} onClick={() => remove(c)}>删除</button>
+                    <button className="btn btn-secondary btn-sm" style={{ color: "var(--danger)" }} onClick={() => remove(c)}>删除</button>
                   </td>
                 </tr>
               ))}
@@ -208,7 +208,7 @@ export default function AdminExchangeInvitesPage() {
                 return (
                   <tr key={b.user_id}>
                     <td style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 12 }}>{b.email}</td>
-                    <td>{b.exchange ? <span className="net-tag" style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 9, padding: "1px 8px", borderRadius: 2, border: "1px solid", color: "#00d4aa", borderColor: "rgba(0,212,170,0.4)" }}>{EX_LABEL[b.exchange] || b.exchange.toUpperCase()}</span> : "—"}</td>
+                    <td>{b.exchange ? <span className="net-tag" style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 9, padding: "1px 8px", borderRadius: 2, border: "1px solid", color: "var(--accent)", borderColor: "var(--admin-red-border)" }}>{EX_LABEL[b.exchange] || b.exchange.toUpperCase()}</span> : "—"}</td>
                     <td style={{ fontFamily: "var(--font-geist-mono), monospace" }}>{b.code}</td>
                     <td><span className={`badge ${cls}`}>{label}</span></td>
                     <td className="sub-ref">{b.updated_at ? new Date(b.updated_at).toLocaleString("zh-CN") : "—"}</td>
@@ -216,7 +216,7 @@ export default function AdminExchangeInvitesPage() {
                       {b.status === "pending" ? (
                         <>
                           <button className="btn btn-primary btn-sm" style={{ marginRight: 6 }} disabled={busyUid === b.user_id} onClick={() => review(b, "approve")}>批准</button>
-                          <button className="btn btn-secondary btn-sm" style={{ color: "#f87171" }} disabled={busyUid === b.user_id} onClick={() => review(b, "reject")}>驳回</button>
+                          <button className="btn btn-secondary btn-sm" style={{ color: "var(--danger)" }} disabled={busyUid === b.user_id} onClick={() => review(b, "reject")}>驳回</button>
                         </>
                       ) : b.status === "rejected" ? (
                         <button className="btn btn-primary btn-sm" disabled={busyUid === b.user_id} onClick={() => review(b, "approve")}>改判通过</button>

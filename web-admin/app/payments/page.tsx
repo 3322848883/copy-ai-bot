@@ -20,10 +20,10 @@ const NETWORK_LABEL: Record<string, string> = { trc20: "TRC-20", bep20: "BEP-20"
 
 /** 网络标签配色（对齐设计稿 net-tag trc/bep/erc）。 */
 const NETWORK_STYLE: Record<string, React.CSSProperties> = {
-  trc20: { color: "#00d4aa", borderColor: "rgba(0,212,170,0.4)" },
-  bep20: { color: "#eab308", borderColor: "rgba(234,179,8,0.4)" },
-  erc20: { color: "#60a5fa", borderColor: "rgba(59,130,246,0.4)" },
-  aptos: { color: "#c084fc", borderColor: "rgba(192,132,252,0.4)" },
+  trc20: { color: "var(--accent)", borderColor: "var(--admin-red-border)" },
+  bep20: { color: "var(--warning)", borderColor: "var(--warning-border)" },
+  erc20: { color: "var(--info)", borderColor: "var(--info-border)" },
+  aptos: { color: "var(--secondary)", borderColor: "var(--rule)" },
 };
 
 /** 状态筛选（保留原逻辑：全部/待人工/轮询中/已确认/失败）。 */
@@ -156,8 +156,8 @@ export default function AdminPaymentsPage() {
 
   const chipStyle = (active: boolean): React.CSSProperties => ({
     padding: "5px 14px", borderRadius: 999, border: "1px solid",
-    borderColor: active ? "rgba(239,68,68,0.4)" : "var(--rule)",
-    background: active ? "rgba(239,68,68,0.1)" : "transparent",
+    borderColor: active ? "var(--admin-red-border)" : "var(--rule)",
+    background: active ? "var(--admin-red-soft)" : "transparent",
     color: active ? "var(--admin-red)" : "var(--muted)",
     fontSize: 12, fontWeight: active ? 500 : 400, cursor: "pointer", fontFamily: "inherit", transition: "all .15s",
   });

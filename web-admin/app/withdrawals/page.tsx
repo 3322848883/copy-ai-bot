@@ -244,7 +244,7 @@ export default function AdminWithdrawalsPage() {
 
   const recentNote = (w: Wd): React.ReactNode => {
     if (w.tx_hash) return <span style={{ color: "var(--accent)" }}>{shortTx(w.tx_hash)}</span>;
-    if (w.reject_reason) return <span style={{ color: "#f87171" }}>{w.reject_reason}</span>;
+    if (w.reject_reason) return <span style={{ color: "var(--danger)" }}>{w.reject_reason}</span>;
     switch (w.status) {
       case "refunded":
         return "资金已回退至可提现余额";
@@ -262,7 +262,7 @@ export default function AdminWithdrawalsPage() {
   /** 抽屉里申请信息行。 */
   function infoRow(k: string, v: React.ReactNode, color?: string, extra?: React.CSSProperties) {
     return (
-      <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid rgba(255,255,255,0.04)", fontSize: 12, gap: 12 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--rule-soft)", fontSize: 12, gap: 12 }}>
         <span style={{ color: "var(--muted)", flexShrink: 0 }}>{k}</span>
         <span style={{ fontFamily: MONO, color, textAlign: "right", wordBreak: "break-all", ...extra }}>{v}</span>
       </div>
@@ -307,7 +307,7 @@ export default function AdminWithdrawalsPage() {
                 padding: "6px 14px", fontSize: 12, borderRadius: 6,
                 border: status === f.value ? "1px solid var(--accent)" : "1px solid var(--rule)",
                 color: status === f.value ? "var(--accent)" : "var(--muted)",
-                background: status === f.value ? "rgba(0,212,170,0.08)" : "transparent",
+                background: status === f.value ? "var(--accent-soft)" : "transparent",
               }}
               onClick={() => {
                 setStatus(f.value);
@@ -420,7 +420,7 @@ export default function AdminWithdrawalsPage() {
               {infoRow("收款地址", detail.address)}
               {infoRow("提交时间", detail.created_at?.replace("T", " ").slice(0, 16) || "-")}
               {detail.tx_hash && infoRow("TxHash", detail.tx_hash, "var(--accent)")}
-              {detail.reject_reason && infoRow("驳回原因", detail.reject_reason, "#f87171")}
+              {detail.reject_reason && infoRow("驳回原因", detail.reject_reason, "var(--danger)")}
             </div>
 
             {/* 审核操作区 */}
@@ -462,7 +462,7 @@ export default function AdminWithdrawalsPage() {
                   >
                     {mode === "reject" ? "改为通过" : "驳回"}
                   </button>
-                  <button className="btn" style={{ flex: 1, background: "var(--warning)", color: "#332601" }} disabled={busy} onClick={doRefund}>退还申请</button>
+                  <button className="btn" style={{ flex: 1, background: "var(--warning)", color: "var(--bg)" }} disabled={busy} onClick={doRefund}>退还申请</button>
                   <button
                     className="btn btn-primary" style={{ flex: 1 }} disabled={busy || (txHash.trim() !== "" && !txValid)}
                     onClick={mode === "reject" ? doReject : doApprove}

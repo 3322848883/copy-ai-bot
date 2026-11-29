@@ -28,6 +28,7 @@ async def list_announcements(limit: int = Query(20, ge=1, le=50), db: DbDep = No
                 "title": a.title,
                 "body": a.body,
                 "level": a.level,
+                "display_type": a.display_type,
                 "pinned": a.pinned,
                 "published_at": a.published_at.isoformat() if a.published_at else None,
             }

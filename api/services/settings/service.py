@@ -119,8 +119,9 @@ DEFAULT_PLANS: list[dict] = [
         "trial": True,
         "max_purchase": 1,
         "enabled": True,
-        # 权益：最多同时监控（跟单）的交易员数 / 允许使用的推送渠道（null=不限）
+        # 权益：最多同时监控（跟单）的交易员数 / 可连接交易所账户数 / 允许使用的推送渠道（null=不限）
         "max_bots": 1,
+        "max_exchange_accounts": 1,
         "push_channels": ["EMAIL"],
     },
     {
@@ -132,6 +133,7 @@ DEFAULT_PLANS: list[dict] = [
         "max_purchase": None,
         "enabled": True,
         "max_bots": 10,
+        "max_exchange_accounts": 5,
         "push_channels": ["FEISHU", "WECOM", "TELEGRAM", "EMAIL", "QQBOT", "WECHAT_ILINK"],
     },
     # ★ P1：长周期套餐（对齐竞品 90/365 天，零抽成只收订阅）
@@ -144,6 +146,7 @@ DEFAULT_PLANS: list[dict] = [
         "max_purchase": None,
         "enabled": True,
         "max_bots": 30,
+        "max_exchange_accounts": 10,
         "push_channels": ["FEISHU", "WECOM", "TELEGRAM", "EMAIL", "QQBOT", "WECHAT_ILINK"],
     },
     {
@@ -155,6 +158,7 @@ DEFAULT_PLANS: list[dict] = [
         "max_purchase": None,
         "enabled": True,
         "max_bots": 50,
+        "max_exchange_accounts": 20,
         "push_channels": ["FEISHU", "WECOM", "TELEGRAM", "EMAIL", "QQBOT", "WECHAT_ILINK"],
     },
 ]
@@ -269,6 +273,14 @@ def get_plan(plan_id: str) -> dict | None:
     for p in get_plans():
         if p.get("plan_id") == plan_id:
             return p
+    return None
+
+
+def default_plan_entitlement(plan_id: str, key: str):
+    """历史 Redis 套餐缺少新权益字段时，用内置默认套餐兜底。"""
+    for p in DEFAULT_PLANS:
+        if p.get("plan_id") == plan_id:
+            return p.get(key)
     return None
 
 

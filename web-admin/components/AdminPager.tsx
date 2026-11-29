@@ -13,8 +13,8 @@ export default function AdminPager({
   if (totalPages <= 1) return null;
   const pageBtn = (active: boolean): React.CSSProperties => ({
     width: 32, height: 32, borderRadius: 4, border: "1px solid",
-    borderColor: active ? "rgba(239,68,68,0.4)" : "var(--rule)",
-    background: active ? "rgba(239,68,68,0.1)" : "transparent",
+    borderColor: active ? "var(--admin-red-border)" : "var(--rule)",
+    background: active ? "var(--admin-red-soft)" : "transparent",
     color: active ? "var(--admin-red)" : "var(--muted)",
     cursor: "pointer", fontFamily: "var(--font-geist-mono), monospace", fontSize: 12,
   });

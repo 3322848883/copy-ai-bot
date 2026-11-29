@@ -102,7 +102,7 @@ export default function AdminAuditPage() {
     if (e.reason) parts.push(<span key="r" style={{ color: "var(--muted)" }}> · 原因：{e.reason}</span>);
     if (e.before || e.after) {
       parts.push(<span key="c" style={{ color: "var(--muted)" }}> · 变更：</span>);
-      parts.push(<span key="b" style={{ color: "#f87171", fontFamily: "var(--font-geist-mono), monospace", fontSize: 11 }}>{e.before || "—"} → {e.after || "—"}</span>);
+      parts.push(<span key="b" style={{ color: "var(--danger)", fontFamily: "var(--font-geist-mono), monospace", fontSize: 11 }}>{e.before || "—"} → {e.after || "—"}</span>);
     }
     return <>{parts}</>;
   }
@@ -132,7 +132,7 @@ export default function AdminAuditPage() {
           style={{
             padding: "5px 14px", borderRadius: 999, height: 32, minWidth: 0, fontSize: 12,
             border: dangerOnly ? "1px solid var(--admin-red-border)" : "1px solid var(--rule)",
-            background: dangerOnly ? "rgba(239,68,68,0.1)" : "transparent",
+            background: dangerOnly ? "var(--danger-soft)" : "transparent",
             color: dangerOnly ? "var(--admin-red)" : "var(--muted)",
           }}
           onClick={() => setDangerOnly((v) => !v)}
@@ -159,7 +159,7 @@ export default function AdminAuditPage() {
                 const t = e.created_at ? new Date(e.created_at) : null;
                 const time = t ? `${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")} ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}` : "—";
                 const cls = classify(e.action);
-                const tagColor = cls.tag === "danger" ? "#f87171" : cls.tag === "create" ? "#28c464" : cls.tag === "query" ? "#60a5fa" : "#facc15";
+                const tagColor = cls.tag === "danger" ? "var(--danger)" : cls.tag === "create" ? "var(--success)" : cls.tag === "query" ? "var(--info)" : "var(--warning)";
                 return (
                   <tr key={e.id}>
                     <td style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 11, color: "var(--text-tertiary, #64748b)" }}>{time}</td>

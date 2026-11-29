@@ -32,6 +32,10 @@ class BillingService:
                 "duration_days": plan["duration_days"], "trial": plan.get("trial", False),
                 "max_purchase": plan.get("max_purchase"),
                 "max_bots": plan.get("max_bots"),
+                "max_exchange_accounts": plan.get(
+                    "max_exchange_accounts",
+                    settings_svc.default_plan_entitlement(plan_id, "max_exchange_accounts"),
+                ),
                 "push_channels": plan.get("push_channels")}
 
     def list_plans(self) -> list[dict]:
@@ -39,6 +43,10 @@ class BillingService:
                  "duration_days": p["duration_days"], "trial": p.get("trial", False),
                  "max_purchase": p.get("max_purchase"),
                  "max_bots": p.get("max_bots"),
+                 "max_exchange_accounts": p.get(
+                     "max_exchange_accounts",
+                     settings_svc.default_plan_entitlement(p["plan_id"], "max_exchange_accounts"),
+                 ),
                  "push_channels": p.get("push_channels")}
                 for p in settings_svc.get_plans() if p.get("enabled", True)]
 

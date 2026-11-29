@@ -24,9 +24,17 @@ async def my_subscription(db: DbDep = None, user_id: int = Depends(get_current_u
     from sqlalchemy import select
 
     from api.models.user import Identity
+    from api.services.billing.entitlements import user_entitlement
     from api.services.billing.service import BillingService
 
     svc = BillingService(db)
+    ent = await user_entitlement(db, user_id)
+    stats = {
+        "bots_used": ent.bots_used,
+        "max_bots": ent.max_bots,
+        "max_exchange_accounts": ent.max_exchange_accounts,
+        "exchange_accounts_used": ent.exchange_accounts_used,
+    }
     sub = await svc.get_active_subscription(user_id)
 
     def _days_left(expires_at) -> int | None:
@@ -59,6 +67,7 @@ async def my_subscription(db: DbDep = None, user_id: int = Depends(get_current_u
                 else "sub_account" if sub_account else None
             ),
             "exchange_invite_status": exchange_invite_status,
+            **stats,
         }
     return {
         "active": True,
@@ -71,4 +80,5 @@ async def my_subscription(db: DbDep = None, user_id: int = Depends(get_current_u
             else "sub_account" if sub_account else None
         ),
         "exchange_invite_status": exchange_invite_status,
+        **stats,
     }

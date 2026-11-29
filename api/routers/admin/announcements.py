@@ -18,6 +18,7 @@ class AnnouncementIn(BaseModel):
     title: str = Field(min_length=1, max_length=128)
     body: str | None = Field(default=None, max_length=8000)
     level: str = Field(default="info", pattern="^(info|warning|critical)$")
+    display_type: str = Field(default="banner", pattern="^(banner|popup|both)$")
     pinned: bool = False
 
 
@@ -27,6 +28,7 @@ class AnnouncementPatch(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=128)
     body: str | None = Field(default=None, max_length=8000)
     level: str | None = Field(default=None, pattern="^(info|warning|critical)$")
+    display_type: str | None = Field(default=None, pattern="^(banner|popup|both)$")
     pinned: bool | None = None
 
 
@@ -40,6 +42,7 @@ def _to_dict(a: Announcement) -> dict:
         "title": a.title,
         "body": a.body,
         "level": a.level,
+        "display_type": a.display_type,
         "status": a.status,
         "pinned": a.pinned,
         "published_at": a.published_at.isoformat() if a.published_at else None,
@@ -66,7 +69,7 @@ async def list_announcements(
 async def create_announcement(body: AnnouncementIn, db: DbDep = None, admin=Depends(require_admin)) -> dict:
     record = Announcement(
         title=body.title, body=body.body, level=body.level,
-        pinned=body.pinned, status="draft",
+        display_type=body.display_type, pinned=body.pinned, status="draft",
     )
     db.add(record)
     await db.commit()
@@ -74,7 +77,7 @@ async def create_announcement(body: AnnouncementIn, db: DbDep = None, admin=Depe
     await AuditService(db).log(
         actor_id=admin["id"], action="announcement.create",
         target_type="announcement", target_id=str(record.id),
-        after={"title": record.title, "level": record.level},
+        after={"title": record.title, "level": record.level, "display_type": record.display_type},
     )
     return _to_dict(record)
 

@@ -21,9 +21,11 @@ type Entitlement = {
   plan_id: string | null;
   plan_name: string;
   max_bots: number | null;
+  max_exchange_accounts: number | null;
   push_channels: string[];
   exempt: boolean;
   bots_used: number;
+  exchange_accounts_used: number;
 };
 type ChannelsResp = {
   sse: { channel: string; available: boolean; note: string };
@@ -381,6 +383,14 @@ export default function NotificationSettingsPage() {
                   {data.entitlement.max_bots == null
                     ? "不限"
                     : `${data.entitlement.bots_used} / ${data.entitlement.max_bots}`}
+                </strong>
+              </span>
+              <span style={{ color: "var(--muted)" }}>
+                可连接交易所账户：
+                <strong style={{ color: "inherit" }}>
+                  {data.entitlement.max_exchange_accounts == null
+                    ? "不限"
+                    : `${data.entitlement.exchange_accounts_used} / ${data.entitlement.max_exchange_accounts}`}
                 </strong>
               </span>
               <span style={{ color: "var(--muted)" }}>

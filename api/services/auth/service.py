@@ -118,8 +118,18 @@ class AuthService:
         if existing:
             raise ConflictError("邮箱已注册")
 
+        from api.services.user_profile import default_nickname, generate_public_uid, random_avatar
+
         enabled = _code_enabled()
-        user = User(email=email, password_hash=hash_password(password), is_active=not enabled)
+        public_uid = await generate_public_uid(self.db)
+        user = User(
+            email=email,
+            password_hash=hash_password(password),
+            is_active=not enabled,
+            public_uid=public_uid,
+            nickname=default_nickname(email, public_uid),
+            avatar=random_avatar(),
+        )
         self.db.add(user)
         await self.db.commit()
         await self.db.refresh(user)

@@ -257,7 +257,7 @@ export default function AdminAdminsPage() {
                     <button className="btn btn-secondary btn-sm" style={{ marginRight: 6 }} onClick={() => openResetPwd(a)}>重置密码</button>
                     <button
                       className="btn btn-secondary btn-sm"
-                      style={{ color: a.is_frozen ? undefined : "#f87171" }}
+                      style={{ color: a.is_frozen ? undefined : "var(--danger)" }}
                       onClick={() => toggleFreeze(a)}
                       disabled={a.is_self}
                       title={a.is_self ? "不能冻结自己的账户" : undefined}

@@ -10,6 +10,7 @@ type Announcement = {
   title: string;
   body: string | null;
   level: string; // info / warning / critical
+  display_type: string; // banner / popup / both
   status: string; // draft / published / offline
   pinned: boolean;
   published_at?: string | null;
@@ -19,8 +20,9 @@ type Announcement = {
 const STATUS_TABS = ["全部", "published", "draft", "offline"];
 const STATUS_LABEL: Record<string, string> = { published: "已发布", draft: "草稿", offline: "已下线" };
 const LEVEL_LABEL: Record<string, string> = { info: "常规", warning: "重要", critical: "紧急" };
+const DISPLAY_LABEL: Record<string, string> = { banner: "横幅", popup: "弹窗", both: "横幅+弹窗" };
 
-const emptyForm = { title: "", body: "", level: "info", pinned: false };
+const emptyForm = { title: "", body: "", level: "info", display_type: "banner", pinned: false };
 
 /** 公告管理：列表 + 新增/编辑弹窗 + 发布/下线/删除，全部审计留痕，发布时 WS 全站广播。 */
 export default function AdminAnnouncementsPage() {
@@ -58,7 +60,7 @@ export default function AdminAnnouncementsPage() {
 
   function openEdit(a: Announcement) {
     setEditId(a.id);
-    setForm({ title: a.title, body: a.body ?? "", level: a.level, pinned: a.pinned });
+    setForm({ title: a.title, body: a.body ?? "", level: a.level, display_type: a.display_type ?? "banner", pinned: a.pinned });
     setShowForm(true);
   }
 
@@ -73,6 +75,7 @@ export default function AdminAnnouncementsPage() {
         title: form.title.trim(),
         body: form.body.trim() || null,
         level: form.level,
+        display_type: form.display_type,
         pinned: form.pinned,
       });
       if (editId === null) {
@@ -151,15 +154,15 @@ export default function AdminAnnouncementsPage() {
       <div className="panel">
         <div className="panel-hdr">
           <div className="panel-title"><span className="sec-dot"></span>公告列表</div>
-          <span className="panel-sub">/admin/v1/announcements · 前台横幅 + 铃铛消息可见已发布公告</span>
+          <span className="panel-sub">/admin/v1/announcements · 前台横幅 / 弹窗按展示类型分发</span>
         </div>
         <div style={{ overflowX: "auto" }}>
           <table className="ftx-table">
             <thead>
-              <tr><th>标题</th><th>级别</th><th>状态</th><th className="num">置顶</th><th>发布时间</th><th>创建时间</th><th>操作</th></tr>
+              <tr><th>标题</th><th>级别</th><th>展示</th><th>状态</th><th className="num">置顶</th><th>发布时间</th><th>创建时间</th><th>操作</th></tr>
             </thead>
             <tbody>
-              {items.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", color: "var(--muted)" }}>暂无公告</td></tr>}
+              {items.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--muted)" }}>暂无公告</td></tr>}
               {items.map((a) => (
                 <tr key={a.id}>
                   <td style={{ maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={a.body ?? undefined}>
@@ -172,11 +175,16 @@ export default function AdminAnnouncementsPage() {
                         fontSize: 10,
                         padding: "2px 8px",
                         borderRadius: 2,
-                        color: a.level === "critical" ? "#f87171" : a.level === "warning" ? "var(--warning, #eab308)" : "#00d4aa",
-                        border: `1px solid ${a.level === "critical" ? "rgba(248,113,113,0.4)" : a.level === "warning" ? "rgba(234,179,8,0.4)" : "rgba(0,212,170,0.4)"}`,
+                        color: a.level === "critical" ? "var(--danger)" : a.level === "warning" ? "var(--warning)" : "var(--accent)",
+                        border: `1px solid ${a.level === "critical" ? "var(--danger-border)" : a.level === "warning" ? "var(--warning-border)" : "var(--admin-red-border)"}`,
                       }}
                     >
                       {LEVEL_LABEL[a.level] ?? a.level}
+                    </span>
+                  </td>
+                  <td>
+                    <span className={`badge ${a.display_type === "popup" ? "badge-info" : a.display_type === "both" ? "badge-warn" : "badge-muted"}`} style={{ fontSize: 10 }}>
+                      {DISPLAY_LABEL[a.display_type] ?? "横幅"}
                     </span>
                   </td>
                   <td>
@@ -196,7 +204,7 @@ export default function AdminAnnouncementsPage() {
                       <button className="btn btn-primary btn-sm" style={{ marginRight: 6 }} onClick={() => setStatus(a, "published")}>发布</button>
                     )}
                     <button className="btn btn-secondary btn-sm" style={{ marginRight: 6 }} onClick={() => openEdit(a)}>编辑</button>
-                    <button className="btn btn-secondary btn-sm" style={{ color: "#f87171" }} onClick={() => remove(a)}>删除</button>
+                    <button className="btn btn-secondary btn-sm" style={{ color: "var(--danger)" }} onClick={() => remove(a)}>删除</button>
                   </td>
                 </tr>
               ))}
@@ -204,7 +212,7 @@ export default function AdminAnnouncementsPage() {
           </table>
         </div>
         <div style={{ marginTop: 16, padding: 12, borderRadius: 4, background: "rgba(234,179,8,0.06)", border: "1px solid rgba(234,179,8,0.25)", fontSize: 12, color: "var(--warning)" }}>
-          ℹ 公告级别仅影响前台横幅样式与排序（置顶 &gt; 发布时间）；发布动作将向全部在线用户 WS 广播 announcement.new，并写入审计日志。
+          ℹ 展示方式决定前台形态：横幅 / 弹窗 / 两者；级别只影响配色。排序为置顶 &gt; 发布时间。发布动作向全部在线用户 WS 广播 announcement.new，并写入审计日志。
         </div>
       </div>
 
@@ -226,18 +234,26 @@ export default function AdminAnnouncementsPage() {
             <div className="field">
               <label className="field-label">级别</label>
               <select className="select" value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value })}>
-                <option value="info">常规（青色横幅）</option>
-                <option value="warning">重要（黄色横幅）</option>
-                <option value="critical">紧急（红色横幅）</option>
+                <option value="info">常规（朱砂）</option>
+                <option value="warning">重要（琥珀）</option>
+                <option value="critical">紧急（危险红）</option>
               </select>
             </div>
-            <div className="field" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div className="field">
+              <label className="field-label">展示方式</label>
+              <select className="select" value={form.display_type} onChange={(e) => setForm({ ...form, display_type: e.target.value })}>
+                <option value="banner">横幅（页面顶部条）</option>
+                <option value="popup">弹窗（居中提示，每个公告仅弹一次）</option>
+                <option value="both">横幅 + 弹窗</option>
+              </select>
+            </div>
+            <div className="field" style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8 }}>
               <input id="ann-pin" type="checkbox" checked={form.pinned} onChange={(e) => setForm({ ...form, pinned: e.target.checked })} />
               <label htmlFor="ann-pin" className="field-label" style={{ margin: 0 }}>置顶（已发布时前台排在最前）</label>
             </div>
             <div className="warn-note">
               <span>⚠</span>
-              <span>新建公告默认为草稿状态，用户不可见；点击「发布」后才在前台横幅与铃铛消息中出现，所有操作写 audit-log</span>
+              <span>新建公告默认为草稿状态，用户不可见；点击「发布」后按展示方式在前台横幅/弹窗中出现（弹窗按公告 id 只弹一次），所有操作写 audit-log</span>
             </div>
             <div className="modal-btn-row">
               <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setShowForm(false)}>取消</button>

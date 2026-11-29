@@ -64,6 +64,56 @@ async def list_apikeys(db: DbDep, user_id: int = Depends(get_current_user)) -> d
     }
 
 
+@router.get("/balances")
+async def apikey_balances(db: DbDep, user_id: int = Depends(get_current_user)) -> dict:
+    """已绑定账户的 USDT 余额：总余额 + 每个账户单独余额。
+
+    并发查询、单账户失败不影响其它账户；仅返回余额与错误提示，不泄露密钥。
+    """
+    import asyncio
+
+    from sqlalchemy import select
+
+    from api.exchange_clients.registry import get_adapter
+    from api.models.user import ApiKey
+    from api.services.apikeyvault.service import decrypt_credentials
+
+    rows = (
+        await db.execute(select(ApiKey).where(ApiKey.user_id == user_id).order_by(ApiKey.id))
+    ).scalars().all()
+
+    async def _one(k: ApiKey) -> dict:
+        base = {
+            "id": k.id,
+            "exchange": k.exchange,
+            "label": k.label,
+            "total_usdt": None,
+            "available_usdt": None,
+            "error": None,
+        }
+        try:
+            api_key, api_secret, passphrase = decrypt_credentials(None, k)
+            items = await get_adapter(k.exchange).fetch_balance(api_key, api_secret, passphrase)
+            free = sum(float(i.free) for i in items if str(i.asset).upper() == "USDT")
+            locked = sum(float(i.locked) for i in items if str(i.asset).upper() == "USDT")
+            base["available_usdt"] = round(free, 4)
+            base["total_usdt"] = round(free + locked, 4)
+        except Exception as exc:  # noqa: BLE001 - 单账户失败降级展示
+            base["error"] = (str(exc) or "余额查询失败")[:160]
+        return base
+
+    results = await asyncio.gather(*(_one(k) for k in rows))
+    ok = [r for r in results if r["total_usdt"] is not None]
+    return {
+        "items": results,
+        "account_count": len(results),
+        "ok_count": len(ok),
+        "total_usdt": round(sum(float(r["total_usdt"] or 0) for r in ok), 4),
+        "available_usdt": round(sum(float(r["available_usdt"] or 0) for r in ok), 4),
+        "unit": "USDT",
+    }
+
+
 @router.delete("/{key_id}")
 async def unbind_apikey(key_id: int, request: Request, db: DbDep, user_id: int = Depends(get_current_user)) -> dict:
     svc = ApiKeyService(db, ApiKeyVaultService(), AuditService(db))

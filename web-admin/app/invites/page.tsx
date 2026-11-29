@@ -85,7 +85,7 @@ export default function AdminInvitesPage() {
         </div>
         <div className="kpi-card">
           <div className="kpi-l">核实中</div>
-          <div className="kpi-v" style={{ color: "#60a5fa" }}>{kpi?.verifying_count ?? 0}</div>
+          <div className="kpi-v" style={{ color: "var(--info)" }}>{kpi?.verifying_count ?? 0}</div>
           <div className="kpi-s">笔 · 24h/48h</div>
         </div>
         <div className="kpi-card">
@@ -108,7 +108,7 @@ export default function AdminInvitesPage() {
       {/* 刷单告警（G11 detect_batch_abuse） */}
       {(abuse?.items.length ?? 0) > 0 && abuse && (
         <div className="risk-alert">
-          <span style={{ fontSize: 16, color: "#f87171" }}>⚠</span>
+          <span style={{ fontSize: 16, color: "var(--danger)" }}>⚠</span>
           <div>
             <div className="ra-title">检测到批量邀请滥用</div>
             <div className="ra-desc">
@@ -147,7 +147,7 @@ export default function AdminInvitesPage() {
                     <td style={{ fontFamily: MONO }}>{r.code || "-"}</td>
                     <td style={{ fontFamily: MONO }}>#{r.invitee_id}</td>
                     <td className="num">{r.trigger_amount_usdt.toFixed(2)}</td>
-                    <td className="num" style={{ color: canceled ? "#f87171" : "var(--success)" }}>+{r.reward_usdt.toFixed(2)}</td>
+                    <td className="num" style={{ color: canceled ? "var(--danger)" : "var(--success)" }}>+{r.reward_usdt.toFixed(2)}</td>
                     <td>{statusBadge(r.status, r.status_label)}</td>
                     <td className="sub-ref">
                       {canceled ? "24h 内下级退款" : frozen ? `${ends}（48h 风控）` : r.status === "verifying" ? `${ends}（24h）` : ends}

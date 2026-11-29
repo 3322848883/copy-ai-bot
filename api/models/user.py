@@ -15,6 +15,11 @@ class User(TimestampMixin, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)  # CITEXT 由迁移保证
     password_hash: Mapped[str] = mapped_column(String(128))
+    # ★ 用户资料：昵称 / 内置头像（av_1..av_10）/ 对外 8 位 ID
+    nickname: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # 内置头像 key（av_1..av_10）或用户上传的 data:image/... 压缩图
+    avatar: Mapped[str | None] = mapped_column(Text, nullable=True)
+    public_uid: Mapped[str | None] = mapped_column(String(8), unique=True, index=True, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=False)
     is_frozen: Mapped[bool] = mapped_column(Boolean, default=False)
     role: Mapped[str] = mapped_column(String(32), default="user")  # user / admin / reviewer / support

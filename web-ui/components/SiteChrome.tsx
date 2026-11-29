@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import Nav from "@/components/Nav";
 import ThemeToggle from "@/components/ThemeToggle";
 import AnnouncementBanner from "@/components/AnnouncementBanner";
+import AnnouncementPopup from "@/components/AnnouncementPopup";
 import Footer from "@/components/Footer";
 
 /** 全站外壳：设计样板路由使用独立画布，不渲染旧导航、背景与页脚。 */
@@ -44,6 +45,7 @@ export default function SiteChrome({ children }: { children: ReactNode }) {
         </>
       )}
       <AnnouncementBanner />
+      <AnnouncementPopup />
       <div className={bare ? "site-main site-main-auth" : "site-main"}>{children}</div>
       <Footer />
     </>

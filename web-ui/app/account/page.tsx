@@ -4,9 +4,52 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, tokenStore } from "@/lib/api";
+import UserAvatar from "@/components/UserAvatar";
 
 type ApiKey = { id: number; exchange: string; label?: string | null; bound_at?: string; last_checked_at?: string };
-type SubStatus = { active: boolean; plan_id?: string; expires_at?: string; exempt?: boolean; exempt_reason?: string | null };
+type SubStatus = {
+  active: boolean;
+  plan_id?: string;
+  expires_at?: string;
+  days_left?: number | null;
+  exempt?: boolean;
+  exempt_reason?: string | null;
+  bots_used?: number;
+  max_bots?: number | null;
+  max_exchange_accounts?: number | null;
+  exchange_accounts_used?: number;
+};
+type MeInfo = {
+  email?: string | null;
+  user_id?: number;
+  public_uid?: string | null;
+  nickname?: string | null;
+  avatar?: string | null;
+  role?: string;
+  registered_at?: string | null;
+  invite_code?: string | null;
+  exchange?: string | null;
+  identity_type?: string;
+  exchange_invite_bound?: boolean;
+  exchange_invite_code?: string | null;
+  exchange_invite_status?: string | null;
+};
+type BalanceRow = {
+  id: number;
+  exchange: string;
+  label?: string | null;
+  total_usdt: number | null;
+  available_usdt: number | null;
+  error: string | null;
+};
+type Balances = {
+  items: BalanceRow[];
+  total_usdt: number;
+  available_usdt: number;
+  account_count: number;
+  ok_count: number;
+  unit: string;
+};
 
 const EXCHANGE_LABEL: Record<string, string> = { gate: "Gate", binance: "Binance", okx: "OKX", bybit: "Bybit", bitget: "Bitget", htx: "HTX" };
 
@@ -25,6 +68,44 @@ function fmtTime(iso?: string | null) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+function fmtDate(iso?: string | null) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" });
+}
+
+/** 本地裁切压缩为 200×200 JPEG（约 10-30KB），无需对象存储。 */
+async function fileToAvatar(file: File): Promise<string> {
+  if (!file.type.startsWith("image/")) throw new Error("请选择图片文件");
+  if (file.size > 5 * 1024 * 1024) throw new Error("图片不能超过 5MB");
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error("图片读取失败"));
+      i.src = url;
+    });
+    const size = 200;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("浏览器不支持图片处理");
+    const side = Math.min(img.width, img.height);
+    ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+    return canvas.toDataURL("image/jpeg", 0.82);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function fmtUsdt(v?: number | null) {
+  if (v == null || Number.isNaN(v)) return "—";
+  return v.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 const TABS: Array<[string, string]> = [
   ["overview", "账户概览"],
@@ -52,8 +133,16 @@ export default function AccountPage() {
   const [friendCode, setFriendCode] = useState("");
   const [friendMsg, setFriendMsg] = useState("");
   const [unbinding, setUnbinding] = useState<string | null>(null);
-  // ★ 订阅状态
+  // ★ 订阅状态 / 用户资料 / 账户余额
   const [sub, setSub] = useState<SubStatus | null>(null);
+  const [me, setMe] = useState<MeInfo | null>(null);
+  const [balances, setBalances] = useState<Balances | null>(null);
+  const [balLoading, setBalLoading] = useState(false);
+  const [balErr, setBalErr] = useState("");
+  // ★ 昵称 / 头像编辑
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [nickDraft, setNickDraft] = useState("");
+  const [avatarDraft, setAvatarDraft] = useState("av_1");
   // ★ 修改密码
   const [pwdForm, setPwdForm] = useState({ old_password: "", new_password: "", confirm: "" });
   const [pwdMsg, setPwdMsg] = useState("");
@@ -81,6 +170,20 @@ export default function AccountPage() {
     }
   }, []);
 
+  const loadBalances = useCallback(async () => {
+    if (!tokenStore.access) return;
+    setBalLoading(true);
+    setBalErr("");
+    try {
+      const r = await apiFetch<Balances>("/v1/apikeys/balances", {}, tokenStore.access);
+      setBalances(r);
+    } catch (e) {
+      setBalErr(e instanceof Error ? e.message : "余额查询失败");
+    } finally {
+      setBalLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!tokenStore.access) {
       router.push("/login");
@@ -92,34 +195,38 @@ export default function AccountPage() {
     setExchangeInvite(localStorage.getItem("ss_exchange_invite") || "");
     setEmail(localStorage.getItem("ss_email") || "");
     loadKeys();
+    loadBalances();
     apiFetch<SubStatus>("/v1/subscriptions/me", {}, tokenStore.access)
       .then(setSub)
       .catch(() => setSub(null));
     // ★ 以后端为准校准身份/绑定状态（localStorage 可能过期：其他设备绑定、后台复核状态变更）
-    apiFetch<{ email: string | null; exchange: string | null; identity_type: string; exchange_invite_bound: boolean; exchange_invite_code: string | null; exchange_invite_status: string | null }>("/v1/identity/me", {}, tokenStore.access)
-      .then((me) => {
-        if (me.email) {
-          setEmail(me.email);
-          localStorage.setItem("ss_email", me.email);
+    apiFetch<MeInfo>("/v1/identity/me", {}, tokenStore.access)
+      .then((info) => {
+        setMe(info);
+        setNickDraft(info.nickname || "");
+        setAvatarDraft(info.avatar || "av_1");
+        if (info.email) {
+          setEmail(info.email);
+          localStorage.setItem("ss_email", info.email);
         }
-        if (me.exchange) {
-          setExchange(me.exchange);
-          localStorage.setItem("ss_exchange", me.exchange);
+        if (info.exchange) {
+          setExchange(info.exchange);
+          localStorage.setItem("ss_exchange", info.exchange);
         }
-        if (me.identity_type) {
-          setIdentityType(me.identity_type);
-          localStorage.setItem("ss_identity_type", me.identity_type);
+        if (info.identity_type) {
+          setIdentityType(info.identity_type);
+          localStorage.setItem("ss_identity_type", info.identity_type);
         }
-        setExchangeInvite(me.exchange_invite_code || "");
-        setExchangeInviteStatus(me.exchange_invite_status || "");
-        if (me.exchange_invite_bound && me.exchange_invite_code) {
-          localStorage.setItem("ss_exchange_invite", me.exchange_invite_code);
+        setExchangeInvite(info.exchange_invite_code || "");
+        setExchangeInviteStatus(info.exchange_invite_status || "");
+        if (info.exchange_invite_bound && info.exchange_invite_code) {
+          localStorage.setItem("ss_exchange_invite", info.exchange_invite_code);
         } else {
           localStorage.removeItem("ss_exchange_invite");
         }
       })
       .catch(() => { /* 接口失败保留 localStorage 兜底显示 */ });
-  }, [loadKeys, router]);
+  }, [loadKeys, loadBalances, router]);
 
   useEffect(() => {
     if (tab !== "funding" || !tokenStore.access) return;
@@ -161,10 +268,55 @@ export default function AccountPage() {
       const r = await apiFetch<{ message: string }>(`/v1/apikeys/${id}`, { method: "DELETE" }, tokenStore.access);
       setMsg(r.message || `已解绑 ${label} API`);
       loadKeys();
+      loadBalances();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "解绑失败");
     } finally {
       setUnbinding(null);
+    }
+  }
+
+  async function onPickAvatar(e: React.ChangeEvent<HTMLInputElement>) {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    setErr("");
+    try {
+      const data = await fileToAvatar(file);
+      setAvatarDraft(data);
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "头像处理失败");
+    } finally {
+      input.value = "";
+    }
+  }
+
+  async function onSaveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    setErr("");
+    setMsg("");
+    const nickname = nickDraft.trim();
+    if (nickname.length < 2 || nickname.length > 20) {
+      setErr("昵称需 2-20 个字符");
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await apiFetch<{ message: string; public_uid: string; nickname: string; avatar: string }>(
+        "/v1/identity/profile",
+        { method: "PATCH", body: JSON.stringify({ nickname, avatar: avatarDraft }) },
+        tokenStore.access,
+      );
+      setMe((prev) => ({ ...(prev || {}), ...res }));
+      setMsg(res.message || "资料已更新");
+      setProfileOpen(false);
+      localStorage.setItem("ss_nickname", res.nickname);
+      localStorage.setItem("ss_avatar", res.avatar);
+      window.dispatchEvent(new Event("ss-profile-updated"));
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "保存失败");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -212,6 +364,7 @@ export default function AccountPage() {
       setApiKey(""); setApiSecret(""); setPassphrase(""); setKeyLabel("");
       setBindOpen(false);
       loadKeys();
+      loadBalances();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "绑定失败");
     } finally {
@@ -291,6 +444,66 @@ export default function AccountPage() {
             {/* ── 账户概览 ── */}
             {tab === "overview" && (
               <>
+                {/* ★ 资料卡：昵称 / 头像 / 8 位 ID */}
+                <div className="panel acct-profile">
+                  <UserAvatar avatar={me?.avatar} nickname={me?.nickname || email} size={56} radius={4} />
+                  <div className="acct-profile-info">
+                    <b>{me?.nickname || email?.split("@")[0] || "未设置昵称"}</b>
+                    <span>ID {me?.public_uid ?? "—"} · {email || "—"}</span>
+                  </div>
+                  <button
+                    className="btn btn-secondary"
+                    style={{ padding: "6px 14px", fontSize: 12, flexShrink: 0 }}
+                    onClick={() => setProfileOpen((v) => !v)}
+                  >
+                    {profileOpen ? "收起" : "编辑资料"}
+                  </button>
+                </div>
+
+                {profileOpen && (
+                  <div className="panel">
+                    <div className="panel-hdr">
+                      <div className="panel-title"><span className="sec-dot"></span>编辑资料</div>
+                      <span className="panel-sub">昵称 2-20 字 · 10 套内置头像</span>
+                    </div>
+                    <form onSubmit={onSaveProfile}>
+                      <div className="field">
+                        <label className="field-label">昵称</label>
+                        <input
+                          className="input"
+                          maxLength={20}
+                          value={nickDraft}
+                          onChange={(e) => setNickDraft(e.target.value)}
+                          placeholder="2-20 个字符"
+                        />
+                      </div>
+                      <div className="field" style={{ marginTop: 16 }}>
+                        <label className="field-label">头像</label>
+                        <div className="avatar-current">
+                          <UserAvatar avatar={avatarDraft} nickname={nickDraft} size={64} radius={4} />
+                          <div className="avatar-current-meta">
+                            <b>系统头像 · 注册时随机分配</b>
+                            <span>内置头像不支持自选，可上传自己的图片替换（自动裁切压缩为 200×200，≤5MB）。</span>
+                          </div>
+                          <label className="btn btn-secondary avatar-upload-btn">
+                            上传图片
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              onChange={onPickAvatar}
+                              hidden
+                            />
+                          </label>
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}>
+                        <button type="button" className="btn btn-secondary" onClick={() => setProfileOpen(false)}>取消</button>
+                        <button type="submit" className="btn btn-primary" disabled={loading}>{loading ? "保存中…" : "保存资料"}</button>
+                      </div>
+                    </form>
+                  </div>
+                )}
+
                 {/* ★ 接入指引：跟单接入（解决"登录后怎么添加数据源/第二个第三个"，对齐跨所·不限·用户端不显露所） */}
                 <div className="panel">
                   <div className="panel-hdr">
@@ -299,11 +512,11 @@ export default function AccountPage() {
                   </div>
                   <div style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.7, marginBottom: 18 }}>
                     开启跟单前，需在平台授权你的交易所 API Key（即你的「数据源」）。支持 Gate / Binance / OKX / Bybit / Bitget，
-                    数量不限、可随时添加；绑定任意交易所后即可在「策略广场」<strong>跨所</strong>跟单任意信号源。
+                    数量按套餐额度、可随时添加；绑定任意交易所后即可在「策略广场」<strong>跨所</strong>跟单任意信号源。
                     交易所归属仅用于后台管理，策略广场向您隐藏该信息。
                   </div>
 
-                  {/* 步骤 ① 绑定 API Key（任意所 · 不限数量） */}
+                  {/* 步骤 ① 绑定 API Key（任意所 · 按套餐额度） */}
                   <div className="acct-step" data-active={totalBind === 0} data-done={totalBind > 0}>
                     <span className="acct-step-no">
                       {totalBind > 0 ? "✓" : "01"}
@@ -316,7 +529,7 @@ export default function AccountPage() {
                         )) : <span className="badge badge-warn" style={{ fontSize: 10 }}>未绑定 · 任意交易所均可</span>}
                       </div>
                       <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
-                        授权「读取 + 合约交易」权限（严禁提现）。可绑定多个不同交易所，数量不限，跨所跟单任意信号源。
+                        授权「读取 + 合约交易」权限（严禁提现）。可绑定多个不同交易所，数量按套餐额度，跨所跟单任意信号源。
                       </div>
                     </div>
                     <button className="btn btn-primary" style={{ padding: "6px 14px", fontSize: 12, flexShrink: 0 }} onClick={() => openBind(NEXT_SOURCE)}>
@@ -357,8 +570,16 @@ export default function AccountPage() {
                     <b>{email || "—"}</b>
                   </div>
                   <div>
+                    <span>ID · 用户 ID（8 位）</span>
+                    <b>{me?.public_uid ?? "—"}</b>
+                  </div>
+                  <div>
                     <span>Exchange · 所属所</span>
                     <b>{exchange ? EXCHANGE_LABEL[exchange] || exchange : "—"}</b>
+                  </div>
+                  <div>
+                    <span>Identity · 身份类型</span>
+                    <b>{identityType || "normal"}{me?.role === "admin" ? " · 管理员" : ""}</b>
                   </div>
                   <div>
                     <span>Invite · 交易所邀请码</span>
@@ -371,20 +592,94 @@ export default function AccountPage() {
                     </b>
                   </div>
                   <div>
+                    <span>Friend Code · 我的好友码</span>
+                    <b>{me?.invite_code || "—"}</b>
+                  </div>
+                  <div>
                     <span>Subscription · 订阅状态</span>
                     <b style={{ color: sub?.active || sub?.exempt ? "var(--success)" : "var(--warning)" }}>
                       {sub?.exempt ? "合作豁免 · 免订阅" : sub?.active ? (sub.plan_id === "trial_5u" ? "试用版" : "正式版") : "未开通"}
                     </b>
                   </div>
                   <div>
-                    <span>Identity · 身份类型</span>
-                    <b>{identityType || "normal"}</b>
+                    <span>Expires At · 订阅到期</span>
+                    <b>{sub?.exempt ? "长期有效" : sub?.expires_at ? `${fmtDate(sub.expires_at)}${sub.days_left != null ? ` · 剩 ${sub.days_left} 天` : ""}` : "—"}</b>
                   </div>
                   <div>
-                    <span>API Keys · 已绑定数据源</span>
-                    <b>{totalBind} <em style={{ fontStyle: "normal", fontSize: 9, color: "var(--tertiary)" }}>个</em></b>
+                    <span>Registered · 注册时间</span>
+                    <b>{fmtTime(me?.registered_at)}</b>
+                  </div>
+                  <div>
+                    <span>Bots · 跟单中 / 额度</span>
+                    <b>{sub?.bots_used ?? 0} <em style={{ fontStyle: "normal", fontSize: 9, color: "var(--tertiary)" }}>/ {sub?.max_bots == null ? "不限" : sub.max_bots}</em></b>
+                  </div>
+                  <div>
+                    <span>API Keys · 已绑定 / 额度</span>
+                    <b>{totalBind} <em style={{ fontStyle: "normal", fontSize: 9, color: "var(--tertiary)" }}>/ {sub?.max_exchange_accounts == null ? "不限" : sub.max_exchange_accounts} 个</em></b>
                   </div>
                 </div>
+              </div>
+
+              {/* ── 账户余额（总余额 + 分账户，单位 U） ── */}
+              <div className="panel">
+                <div className="panel-hdr">
+                  <div className="panel-title"><span className="sec-dot"></span>账户余额</div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <span className="panel-sub">USDT · 实时读取已绑定账户</span>
+                    <button
+                      className="btn btn-secondary"
+                      style={{ padding: "4px 12px", fontSize: 11 }}
+                      onClick={() => void loadBalances()}
+                      disabled={balLoading || totalBind === 0}
+                    >
+                      {balLoading ? "查询中…" : "刷新"}
+                    </button>
+                  </div>
+                </div>
+
+                {totalBind === 0 ? (
+                  <div className="bal-empty">尚未绑定交易所账户，绑定 API Key 后可在此查看余额。</div>
+                ) : balErr ? (
+                  <div className="note danger">余额查询失败：{balErr}</div>
+                ) : (
+                  <>
+                    <div className="bal-total">
+                      <div>
+                        <span>总余额 · Total</span>
+                        <strong>{balances ? fmtUsdt(balances.total_usdt) : "—"} <em>U</em></strong>
+                      </div>
+                      <div>
+                        <span>可用 · Available</span>
+                        <strong style={{ fontSize: 18 }}>{balances ? fmtUsdt(balances.available_usdt) : "—"} <em>U</em></strong>
+                      </div>
+                      <div>
+                        <span>账户 · Accounts</span>
+                        <strong style={{ fontSize: 18 }}>{balances?.ok_count ?? 0} / {balances?.account_count ?? totalBind}</strong>
+                      </div>
+                    </div>
+                    <div className="bal-list">
+                      {(balances?.items ?? []).map((b) => (
+                        <div key={b.id} className="bal-row">
+                          <div className="bal-acc">
+                            <b>{EXCHANGE_LABEL[b.exchange] || b.exchange}{b.label ? ` · ${b.label}` : ""}</b>
+                            <span>API #{b.id}</span>
+                          </div>
+                          <div className="bal-nums">
+                            {b.error ? (
+                              <span className="bal-err">{b.error}</span>
+                            ) : (
+                              <>
+                                <b>{fmtUsdt(b.total_usdt)} U</b>
+                                <span>可用 {fmtUsdt(b.available_usdt)} U</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="bal-hint">余额为各交易所合约账户 USDT 权益（可用 + 占用），约 1 秒内实时返回；单账户异常不影响其它账户汇总。</div>
+                  </>
+                )}
               </div>
               </>
             )}
@@ -436,12 +731,12 @@ export default function AccountPage() {
                   <div className="note" style={{ marginTop: 16 }}>
                     <strong style={{ color: "var(--fg)" }}>你还没有绑定任何 API Key</strong>
                     <div style={{ marginTop: 4 }}>
-                      绑定后即可在「策略广场」跨所跟单任意信号源。支持 Gate / Binance / OKX / Bybit / Bitget，数量不限，可绑定任意一个或多个交易所。
+                      绑定后即可在「策略广场」跨所跟单任意信号源。支持 Gate / Binance / OKX / Bybit / Bitget，数量按套餐额度，可绑定任意一个或多个交易所。
                     </div>
                   </div>
                 ) : (
                   <div style={{ fontSize: 10.5, color: "var(--tertiary)", marginTop: 12, fontFamily: "var(--font-geist-mono), monospace", letterSpacing: "0.06em" }}>
-                    已绑定 {totalBind} 个 API Key · 可继续添加更多交易所
+                    已绑定 {totalBind} 个 API Key · 可继续添加（受套餐额度限制）
                   </div>
                 )}
               </div>

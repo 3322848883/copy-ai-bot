@@ -569,6 +569,45 @@ html, body {
 }
 .acct-spec b { display: block; font-family: var(--font-geist-mono), monospace; font-size: 12.5px; font-weight: 500; word-break: break-all; }
 
+/* ── 用户头像 / 资料卡 ── */
+.ua {
+  display: inline-grid; place-items: center; flex: none; overflow: hidden;
+  border: 1px solid transparent; line-height: 1; user-select: none;
+}
+/* 邀请收益趋势 · 零数据状态：数字 + 说明 + 行动按钮，替代大号空图标 */
+.chart-empty {
+  height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; padding: 18px; text-align: center;
+  background-image: repeating-linear-gradient(to bottom, transparent 0 49px, var(--rule-soft) 49px 50px);
+}
+.chart-empty-num {
+  font-family: var(--font-geist-mono), monospace; font-size: 30px; font-weight: 600;
+  letter-spacing: -0.02em; line-height: 1; color: var(--fg);
+}
+.chart-empty-num span { margin-left: 4px; font-size: 10px; font-weight: 500; color: var(--tertiary); }
+.chart-empty-kicker {
+  font-family: var(--font-geist-mono), monospace; font-size: 9px; letter-spacing: 0.12em;
+  text-transform: uppercase; color: var(--tertiary);
+}
+.chart-empty p { font-size: 11px; color: var(--muted); }
+.chart-empty .btn { margin-top: 8px; height: 28px; padding: 0 14px; font-size: 11px; }
+
+.acct-profile { display: flex; align-items: center; gap: 16px; }
+.acct-profile-info { flex: 1; min-width: 0; }
+.acct-profile-info b {
+  display: block; font-size: 18px; font-weight: 600; letter-spacing: -0.01em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.acct-profile-info span { display: block; margin-top: 4px; font-family: var(--font-geist-mono), monospace; font-size: 10.5px; color: var(--tertiary); }
+.avatar-current {
+  display: flex; align-items: center; gap: 14px; padding: 14px;
+  border: 1px solid var(--rule-soft); border-radius: 6px; background: var(--surface);
+}
+.avatar-current-meta { flex: 1; min-width: 0; }
+.avatar-current-meta b { display: block; font-size: 12.5px; font-weight: 600; }
+.avatar-current-meta span { display: block; margin-top: 4px; font-size: 9.5px; line-height: 1.7; color: var(--tertiary); }
+.avatar-upload-btn { position: relative; flex-shrink: 0; cursor: pointer; font-size: 11px; padding: 6px 14px; }
+
 .acct-step { display: flex; align-items: center; gap: 16px; padding: 16px 0; border-top: 1px solid var(--rule-soft); }
 .acct-step-no {
   width: 22px; height: 22px; flex: none; display: grid; place-items: center;
@@ -588,6 +627,41 @@ html, body {
   display: block; margin-bottom: 3px; font-family: var(--font-geist-mono), monospace;
   font-size: 8px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--tertiary);
 }
+/* ── 账户余额（总余额 + 分账户，单位 U） ── */
+.bal-total {
+  display: grid; grid-template-columns: 1.4fr 1fr 0.7fr; gap: 16px;
+  padding: 18px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule-soft);
+}
+.bal-total > div { min-width: 0; }
+.bal-total span {
+  display: block; margin-bottom: 6px; font-family: var(--font-geist-mono), monospace;
+  font-size: 8px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--tertiary);
+}
+.bal-total strong {
+  font-family: var(--font-geist-mono), monospace; font-size: 26px; font-weight: 600;
+  letter-spacing: -0.02em; color: var(--fg); white-space: nowrap;
+}
+.bal-total strong em { font-style: normal; font-size: 11px; font-weight: 500; color: var(--muted); }
+.bal-list { border-top: 0; }
+.bal-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 12px 0; border-bottom: 1px solid var(--rule-soft);
+}
+.bal-acc { min-width: 0; }
+.bal-acc b { display: block; font-size: 12.5px; font-weight: 600; word-break: break-all; }
+.bal-acc span { font-family: var(--font-geist-mono), monospace; font-size: 9.5px; color: var(--tertiary); }
+.bal-nums { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex-shrink: 0; }
+.bal-nums b { font-family: var(--font-geist-mono), monospace; font-size: 13px; font-weight: 600; color: var(--fg); }
+.bal-nums span { font-family: var(--font-geist-mono), monospace; font-size: 9.5px; color: var(--muted); }
+.bal-err { max-width: 280px; font-size: 10.5px; color: var(--danger); text-align: right; line-height: 1.5; }
+.bal-empty { padding: 20px 0; font-size: 12px; color: var(--muted); border-top: 1px solid var(--rule); }
+.bal-hint { margin-top: 10px; font-size: 9.5px; line-height: 1.75; color: var(--tertiary); }
+@media (max-width: 768px) {
+  .bal-total { grid-template-columns: 1fr 1fr; }
+  .bal-total > div:last-child { grid-column: 1 / -1; }
+  .bal-total strong { font-size: 22px; }
+}
+
 .key-add {
   display: flex; align-items: center; gap: 8px; width: 100%; padding: 14px 0;
   background: none; border: 0; border-bottom: 1px solid var(--rule-soft); cursor: pointer;
@@ -699,6 +773,15 @@ html, body {
   .key-row .k-perm, .key-row .k-check { display: none; }
   .acct-spec { grid-template-columns: 1fr; }
   .acct-spec > div:nth-child(even) { padding-left: 0; border-left: 0; }
+  .avatar-current { flex-wrap: wrap; }
+  .acct-profile { flex-wrap: wrap; }
+  /* 移动端导航：单行横向滚动，新增菜单不会被裁掉 */
+  .nav-links {
+    flex-wrap: nowrap !important; justify-content: flex-start !important;
+    width: 100%; overflow-x: auto; padding-bottom: 4px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  .nav-links::-webkit-scrollbar { display: none; }
   .ledger-row { grid-template-columns: minmax(0, 1fr) auto; }
   .ledger-row .t { display: none; }
   .acct-step { flex-wrap: wrap; row-gap: 10px; }
@@ -983,4 +1066,43 @@ html[data-theme="draft"] footer { background: transparent !important; border-top
   html[data-theme="draft"] .grid-bg { background-size: 18px 18px, 18px 18px, 90px 90px, 90px 90px; }
   html[data-theme="draft"] .home-hero { padding: 26px 20px !important; }
   .theme-switch { order: -1; margin-right: 2px; }
+}
+
+/* ── 公告弹窗（display_type = popup / both，按公告 id 只弹一次） ── */
+.ann-pop-overlay {
+  position: fixed; inset: 0; z-index: 420; display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(3px);
+  animation: annPopFade 0.2s ease;
+}
+.ann-pop {
+  width: 540px; max-width: 100%; max-height: 82vh; overflow-y: auto;
+  background: var(--surface-overlay); color: var(--fg);
+  border: 1px solid var(--rule); border-top: 3px solid var(--ann-color, var(--accent));
+  border-radius: 10px; padding: 26px 26px 22px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+  animation: annPopIn 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.ann-pop-hdr { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; }
+.ann-pop-kicker {
+  display: flex; align-items: center; gap: 8px;
+  font-family: var(--font-geist-mono), monospace; font-size: 9px; letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--ann-color, var(--accent));
+}
+.ann-pop-pin { border: 1px solid var(--ann-color, var(--accent)); border-radius: 3px; padding: 0 5px; font-size: 8px; letter-spacing: 0.06em; }
+.ann-pop-title { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.35; margin-top: 8px; }
+.ann-pop-close { background: none; border: none; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; padding: 2px 4px; flex-shrink: 0; }
+.ann-pop-close:hover { color: var(--fg); }
+.ann-pop-body { margin-top: 14px; font-size: 13px; line-height: 1.85; color: var(--muted); white-space: pre-wrap; }
+.ann-pop-foot { margin-top: 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ann-pop-time { font-family: var(--font-geist-mono), monospace; font-size: 10px; color: var(--tertiary); }
+.ann-pop-ok { padding: 8px 22px; font-size: 13px; }
+@keyframes annPopFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes annPopIn { from { opacity: 0; transform: translateY(14px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+html[data-theme="draft"] .ann-pop-overlay { background: rgba(14, 33, 54, 0.32); }
+html[data-theme="draft"] .ann-pop { box-shadow: 0 24px 56px rgba(14, 33, 54, 0.22); }
+@media (max-width: 768px) {
+  .ann-pop-overlay { padding: 16px; align-items: flex-end; }
+  .ann-pop { padding: 20px 18px 18px; max-height: 78vh; border-radius: 10px; }
+  .ann-pop-title { font-size: 18px; }
+  .ann-pop-body { font-size: 12.5px; }
 }

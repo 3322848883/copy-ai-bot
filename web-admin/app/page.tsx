@@ -147,7 +147,7 @@ export default function AdminDashboardPage() {
           <Link key={k.l} href={k.href} style={{ textDecoration: "none", color: "inherit" }}>
             <div className="kpi-card">
               <div className="kpi-l">{k.l}</div>
-              <div className="kpi-v" style={k.danger && riskCount > 0 ? { color: "#f87171" } : undefined}>{k.v}</div>
+              <div className="kpi-v" style={k.danger && riskCount > 0 ? { color: "var(--danger)" } : undefined}>{k.v}</div>
               <div className="kpi-s">{k.sub}</div>
             </div>
           </Link>

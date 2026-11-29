@@ -72,6 +72,11 @@ class ApiKeyService:
         ip: str | None = None,
     ) -> ApiKey:
         """实时校验（test_connect → permissions → withdraw 拒绝）→ AES-256-GCM 入库。"""
+        # 0. 套餐权益：可连接交易所账户数（无订阅 / 超限直接拒绝）
+        from api.services.billing.entitlements import assert_exchange_account_quota
+
+        await assert_exchange_account_quota(self.db, user_id)
+
         adapter = adapter or get_adapter(exchange)
         api_key = (api_key or "").strip()
         api_secret = (api_secret or "").strip()

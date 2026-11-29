@@ -16,6 +16,7 @@ type Plan = {
   duration_days: number;
   trial: boolean;
   max_bots?: number | null;
+  max_exchange_accounts?: number | null;
   push_channels?: string[] | null;
 };
 type Order = {
@@ -380,12 +381,20 @@ export default function SubscriptionsPage() {
                     <b>{p.max_bots == null ? "不限" : `${p.max_bots} 个`}</b>
                   </div>
                   <div>
+                    <span>Exchange</span>
+                    <b>{p.max_exchange_accounts == null ? "不限" : `${p.max_exchange_accounts} 个账户`}</b>
+                  </div>
+                  <div>
                     <span>Push</span>
                     <b>{pushLabel}</b>
                   </div>
                   <div>
                     <span>Type</span>
                     <b>{p.trial ? "限购 1 次" : "正式"}</b>
+                  </div>
+                  <div>
+                    <span>Fee</span>
+                    <b>0% 抽成</b>
                   </div>
                 </div>
                 <button

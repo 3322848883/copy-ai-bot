@@ -161,7 +161,7 @@ export default function NotifyTemplatesPage() {
                 <label className="field-label">
                   {field.label}
                   {current.overridden.includes(field.key) && (
-                    <span style={{ marginLeft: 6, color: "var(--accent, #00d4aa)", fontSize: 11 }}>已覆盖</span>
+                    <span style={{ marginLeft: 6, color: "var(--accent)", fontSize: 11 }}>已覆盖</span>
                   )}
                 </label>
                 {field.key === "title" ? (

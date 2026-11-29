@@ -61,8 +61,11 @@ class Settings(BaseSettings):
     binance_collect_mode: str = "auto"   # auto=直连优先(浏览器兜底) / direct / browser
     binance_locale: str = "zh-CN"
     binance_browser_path: str = ""       # Chrome 可执行文件；空=channel chrome
-    # 健康探测 portfolioId（币安无公开榜单，信号源由后台人工导入）
+    # 健康探测 portfolioId
     binance_probe_leader_id: str = "5075281354358777856"
+    # ★ 公开带单榜自动入池（仅进待选池，不自动上架）：每日同步时最多新增多少个未知带单员
+    binance_auto_pool_enabled: bool = True
+    binance_auto_pool_limit: int = 30
     # 相邻请求最小间隔（实测 <2s 触发 code=11012005 限流，勿下调）
     binance_min_request_gap_ms: int = 2000
     binance_poll_interval: float = 0.5   # 轮询间隔(秒)：请求节流已是瓶颈，只留最小喘息

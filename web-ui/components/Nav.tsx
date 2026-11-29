@@ -6,9 +6,11 @@ import { useCallback, useEffect, useState } from "react";
 import { apiFetch, tokenStore } from "@/lib/api";
 import { BrandMark, BrandName } from "@/components/Brand";
 import ThemeToggle from "@/components/ThemeToggle";
+import UserAvatar from "@/components/UserAvatar";
 import { useWsChannel } from "@/components/WsProvider";
 
 type Notif = { id: number; type: string; title: string; body: string | null; is_read: boolean; created_at?: string | null };
+type Profile = { nickname?: string | null; avatar?: string | null; public_uid?: string | null };
 
 /** M5 T5.10 前台闭环：全局导航（品牌 logo + 真实通知铃铛 + 用户 chip + 1240 容器）。 */
 export default function Nav() {
@@ -19,6 +21,21 @@ export default function Nav() {
   const [bellOpen, setBellOpen] = useState(false);
   const [notifs, setNotifs] = useState<Notif[]>([]);
   const [unread, setUnread] = useState(0);
+  const [profile, setProfile] = useState<Profile>({});
+
+  const loadProfile = useCallback(async () => {
+    const token = typeof window !== "undefined" ? localStorage.getItem("ss_access") : null;
+    if (!token) {
+      setProfile({});
+      return;
+    }
+    try {
+      const r = await apiFetch<Profile>("/v1/identity/me", {}, token);
+      setProfile(r);
+    } catch {
+      /* 未登录/接口失败不阻塞导航 */
+    }
+  }, []);
 
   const loadNotifs = useCallback(async () => {
     const token = typeof window !== "undefined" ? localStorage.getItem("ss_access") : null;
@@ -48,7 +65,15 @@ export default function Nav() {
         .catch(() => setSubActive(false));
       loadNotifs();
     }
-  }, [pathname, loadNotifs]);
+    loadProfile();
+  }, [pathname, loadNotifs, loadProfile]);
+
+  // 个人中心保存昵称/头像后，导航立即刷新
+  useEffect(() => {
+    const onProfile = () => { void loadProfile(); };
+    window.addEventListener("ss-profile-updated", onProfile);
+    return () => window.removeEventListener("ss-profile-updated", onProfile);
+  }, [loadProfile]);
 
   // WS 实时：新站内消息 → 前插列表 + 未读数 +1
   useWsChannel("notification.new", useCallback((data: unknown) => {
@@ -63,6 +88,7 @@ export default function Nav() {
   }
 
   const links = [
+    { href: "/", label: "收益" },
     { href: "/strategies", label: "策略广场" },
     { href: "/bots", label: "我的跟单" },
     { href: "/subscriptions", label: "订阅套餐", badge: !subActive && loggedIn ? "未开通" : undefined },
@@ -240,15 +266,15 @@ export default function Nav() {
                 border: "1px solid var(--rule)", borderRadius: 0, textDecoration: "none", whiteSpace: "nowrap",
               }}
             >
+              <UserAvatar avatar={profile.avatar} nickname={profile.nickname} size={24} radius={0} />
               <span
                 style={{
-                  width: 24, height: 24, borderRadius: 0, display: "grid", placeItems: "center", fontSize: 10, fontWeight: 700,
-                  color: "#170a05", background: "var(--accent)",
+                  fontSize: 12, color: "var(--muted)", maxWidth: 120, overflow: "hidden",
+                  textOverflow: "ellipsis", whiteSpace: "nowrap",
                 }}
               >
-                U
+                {profile.nickname || "我的账户"}
               </span>
-              <span style={{ fontSize: 12, color: "var(--muted)" }}>我的账户</span>
             </Link>
           ) : (
             <Link href="/login" style={{ marginLeft: 6, padding: "7px 16px", fontSize: 12.5, color: "#170a05", background: "var(--accent)", borderRadius: 0, textDecoration: "none", whiteSpace: "nowrap", fontWeight: 600 }}>

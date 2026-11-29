@@ -18,6 +18,7 @@ class Announcement(TimestampMixin, Base):
     title: Mapped[str] = mapped_column(String(128))
     body: Mapped[str | None] = mapped_column(Text, nullable=True)
     level: Mapped[str] = mapped_column(String(16), default="info")  # info / warning / critical
+    display_type: Mapped[str] = mapped_column(String(16), default="banner")  # banner / popup / both
     status: Mapped[str] = mapped_column(String(16), default="draft")  # draft / published / offline
     pinned: Mapped[bool] = mapped_column(Boolean, default=False)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -173,7 +173,7 @@ export default function AdminRiskPage() {
       {/* 全局告警 */}
       {highRisk.length > 0 && (
         <div className="risk-alert">
-          <span style={{ fontSize: 16, color: "#f87171" }}>⚠</span>
+          <span style={{ fontSize: 16, color: "var(--danger)" }}>⚠</span>
           <div>
             <div className="ra-title">{highRisk.length} 个高危用户待处理（批量邀请滥用）</div>
             <div className="ra-desc">已自动冻结奖励（48h 核实）· 建议人工复核账号关联</div>
@@ -219,7 +219,7 @@ export default function AdminRiskPage() {
               <span className="param-val">{fmt(rules.cross_exchange_block, "")}</span>
               <span className={`toggle${rules.cross_exchange_block === false ? " off" : ""}`} onClick={() => saveRule("cross_exchange_block", rules.cross_exchange_block === false)}></span>
             </div>
-            <div className="param-row"><span className="param-label">API 提现权限</span><span className="param-val" style={{ color: "#f87171" }}>强制拒绝</span></div>
+            <div className="param-row"><span className="param-label">API 提现权限</span><span className="param-val" style={{ color: "var(--danger)" }}>强制拒绝</span></div>
           </div>
         </div>
       </div>
@@ -235,7 +235,7 @@ export default function AdminRiskPage() {
             <div style={{ fontWeight: 700 }}>全局紧急制动</div>
             <div style={{ color: "var(--muted)", fontSize: 12 }}>开启后所有 OPEN/ADD 跟单拒绝，仅放行平仓（CLOSE/REDUCE）</div>
           </div>
-          <button className="btn" style={{ border: emergency ? "1px solid var(--danger)" : "1px solid var(--rule)", color: emergency ? "var(--danger)" : "var(--muted)", background: emergency ? "rgba(239,68,68,.12)" : "transparent", padding: "8px 18px" }} onClick={() => saveEmergency(!emergency)}>
+          <button className="btn" style={{ border: emergency ? "1px solid var(--danger)" : "1px solid var(--rule)", color: emergency ? "var(--danger)" : "var(--muted)", background: emergency ? "var(--danger-soft)" : "transparent", padding: "8px 18px" }} onClick={() => saveEmergency(!emergency)}>
             {emergency ? "已开启 - 点击关闭" : "未开启 - 点击开启"}
           </button>
         </div>
@@ -265,7 +265,7 @@ export default function AdminRiskPage() {
               {strategies.map((s) => (
                 <tr key={s.id}>
                   <td style={{ fontFamily: "var(--font-geist-mono), monospace" }}>{s.display_name}</td>
-                  <td className="num" style={{ color: s.risk?.max_drawdown_pct && s.max_drawdown > s.risk.max_drawdown_pct ? "#f87171" : undefined }}>
+                  <td className="num" style={{ color: s.risk?.max_drawdown_pct && s.max_drawdown > s.risk.max_drawdown_pct ? "var(--danger)" : undefined }}>
                     {s.risk?.max_drawdown_pct != null ? `${s.risk.max_drawdown_pct.toFixed(1)}%` : "25.0%"}
                     {s.risk?.max_drawdown_pct_set ? "" : "（默认）"}
                   </td>

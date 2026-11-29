@@ -16,6 +16,7 @@ type Plan = {
   max_purchase: number | null;
   enabled: boolean;
   max_bots?: number | null;
+  max_exchange_accounts?: number | null;
   push_channels?: string[] | null;
 };
 const ALL_PUSH_CHANNELS: { key: string; label: string }[] = [
@@ -71,7 +72,7 @@ export default function AdminSettingsPage() {
   const [editTplKey, setEditTplKey] = useState<string | null>(null);
   const [editTpl, setEditTpl] = useState<Template>({ key: "", subject: "", html: "" });
   const [editPlan, setEditPlan] = useState<Plan | null | "new">(null);
-  const [planForm, setPlanForm] = useState<Plan>({ plan_id: "", name: "", price_usdt: 0, duration_days: 30, trial: false, max_purchase: null, enabled: true, max_bots: 1, push_channels: ["EMAIL"] });
+  const [planForm, setPlanForm] = useState<Plan>({ plan_id: "", name: "", price_usdt: 0, duration_days: 30, trial: false, max_purchase: null, enabled: true, max_bots: 1, max_exchange_accounts: 1, push_channels: ["EMAIL"] });
 
   const load = useCallback(async () => {
     try {
@@ -154,12 +155,12 @@ export default function AdminSettingsPage() {
 
   function openPlanNew() {
     setEditPlan("new");
-    setPlanForm({ plan_id: "", name: "", price_usdt: 0, duration_days: 30, trial: false, max_purchase: null, enabled: true, max_bots: 1, push_channels: ["EMAIL"] });
+    setPlanForm({ plan_id: "", name: "", price_usdt: 0, duration_days: 30, trial: false, max_purchase: null, enabled: true, max_bots: 1, max_exchange_accounts: 1, push_channels: ["EMAIL"] });
   }
 
   function openPlanEdit(p: Plan) {
     setEditPlan(p);
-    setPlanForm({ ...p, max_bots: p.max_bots ?? null, push_channels: p.push_channels ?? null });
+    setPlanForm({ ...p, max_bots: p.max_bots ?? null, max_exchange_accounts: p.max_exchange_accounts ?? null, push_channels: p.push_channels ?? null });
   }
 
   /** 推送渠道勾选：全选时存 null 表示「全部渠道」 */
@@ -272,10 +273,10 @@ export default function AdminSettingsPage() {
         <div style={{ overflowX: "auto" }}>
           <table className="ftx-table">
             <thead>
-              <tr><th>ID</th><th>名称</th><th className="num">价格</th><th className="num">时长</th><th>类型</th><th className="num">监控数</th><th>可用渠道</th><th>限购</th><th>状态</th><th>操作</th></tr>
+              <tr><th>ID</th><th>名称</th><th className="num">价格</th><th className="num">时长</th><th>类型</th><th className="num">监控数</th><th className="num">交易所账户</th><th>可用渠道</th><th>限购</th><th>状态</th><th>操作</th></tr>
             </thead>
             <tbody>
-              {plans.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center", color: "var(--muted)" }}>暂无套餐</td></tr>}
+              {plans.length === 0 && <tr><td colSpan={11} style={{ textAlign: "center", color: "var(--muted)" }}>暂无套餐</td></tr>}
               {plans.map((p) => (
                 <tr key={p.plan_id}>
                   <td style={{ fontFamily: "var(--font-geist-mono), monospace" }}>{p.plan_id}</td>
@@ -284,6 +285,7 @@ export default function AdminSettingsPage() {
                   <td className="num">{p.duration_days} 天</td>
                   <td>{p.trial ? <span className="badge badge-warn">试用</span> : <span className="badge badge-ok">正式</span>}</td>
                   <td className="num">{p.max_bots ?? "不限"}</td>
+                  <td className="num">{p.max_exchange_accounts ?? "不限"}</td>
                   <td style={{ fontSize: 12 }}>
                     {p.push_channels == null
                       ? "全部"
@@ -400,15 +402,27 @@ export default function AdminSettingsPage() {
                 </select>
               </div>
             </div>
-            <div className="field">
-              <label className="field-label">可监控交易员数（空=不限）</label>
-              <input
-                className="input"
-                type="number"
-                min={0}
-                value={planForm.max_bots ?? ""}
-                onChange={(e) => setPlanForm({ ...planForm, max_bots: e.target.value === "" ? null : Number(e.target.value) })}
-              />
+            <div style={{ display: "flex", gap: 12 }}>
+              <div className="field" style={{ flex: 1 }}>
+                <label className="field-label">可监控交易员数（空=不限）</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  value={planForm.max_bots ?? ""}
+                  onChange={(e) => setPlanForm({ ...planForm, max_bots: e.target.value === "" ? null : Number(e.target.value) })}
+                />
+              </div>
+              <div className="field" style={{ flex: 1 }}>
+                <label className="field-label">可连接交易所账户数（空=不限）</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  value={planForm.max_exchange_accounts ?? ""}
+                  onChange={(e) => setPlanForm({ ...planForm, max_exchange_accounts: e.target.value === "" ? null : Number(e.target.value) })}
+                />
+              </div>
             </div>
             <div className="field">
               <label className="field-label">可用推送渠道（全选 = 不限）</label>

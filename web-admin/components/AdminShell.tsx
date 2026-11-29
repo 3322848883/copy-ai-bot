@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch, tokenStore } from "@/lib/api";
 import { ToastProvider } from "@/components/Toast";
+import ThemeToggle from "@/components/ThemeToggle";
 
 type MenuItem = { href: string; label: string; icon: string; badge?: "signals" | "payments" | "withdrawals" | "risk" };
 
@@ -91,18 +92,20 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
       <header className="topbar">
         <Link href="/" className="brand">
           <div className="brand-mark">
-            <svg viewBox="0 0 32 32" fill="none" width={22} height={22}>
-              <path d="M16 1.5 L29 9 V23 L16 30.5 L3 23 V9 Z" fill="#00d4aa" />
-              <path d="M11 19.5 v-6 a5 5 0 1 1 10 0 v6 M8.5 22 h5 M18.5 22 h5" stroke="#06281f" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+            <svg viewBox="0 0 32 32" fill="none" width={24} height={24}>
+              <path d="M16 1.5 L29 9 V23 L16 30.5 L3 23 V9 Z" fill="var(--accent)" />
+              <path d="M11 19.5 v-6 a5 5 0 1 1 10 0 v6 M8.5 22 h5 M18.5 22 h5" stroke="#170a05" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" fill="none" />
             </svg>
           </div>
-          Omni<span style={{ color: "var(--accent, #00d4aa)" }}>Alpha</span> <span className="admin-badge">ADMIN</span>
+          <span>Omni<span style={{ color: "var(--accent)" }}>Alpha</span></span>
+          <span className="admin-badge">ADMIN</span>
         </Link>
         <form className="top-search" onSubmit={onSearch}>
           <span className="s-ic">⌕</span>
           <input placeholder="全局搜索：用户 / 订单 / TxHash…" value={searchKw} onChange={(e) => setSearchKw(e.target.value)} />
         </form>
         <div className="top-right">
+          <ThemeToggle />
           <span className="audit-indicator">审计日志开启</span>
           <div className="admin-chip">
             <div className="admin-avatar">A</div>

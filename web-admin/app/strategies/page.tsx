@@ -369,9 +369,9 @@ export default function AdminStrategiesPage() {
                       {collectorTag(t)}
                     </td>
                     <td><PosBadge hide={t.hide_position} /></td>
-                    <td className="num" style={{ color: t.win_rate_all >= 55 ? "var(--success)" : "#f87171" }}>{t.win_rate_all.toFixed(1)}%</td>
-                    <td className="num" style={{ color: t.max_drawdown > 30 ? "#f87171" : undefined }}>{t.max_drawdown.toFixed(1)}%</td>
-                    <td className="num" style={{ color: t.trading_days < 30 ? "#f87171" : undefined }}>{t.trading_days}</td>
+                    <td className="num" style={{ color: t.win_rate_all >= 55 ? "var(--success)" : "var(--danger)" }}>{t.win_rate_all.toFixed(1)}%</td>
+                    <td className="num" style={{ color: t.max_drawdown > 30 ? "var(--danger)" : undefined }}>{t.max_drawdown.toFixed(1)}%</td>
+                    <td className="num" style={{ color: t.trading_days < 30 ? "var(--danger)" : undefined }}>{t.trading_days}</td>
                     <td>
                       {passed
                         ? <span className="thresh pass">✓ 通过</span>
@@ -421,7 +421,7 @@ export default function AdminStrategiesPage() {
           </button>
         </div>
         <div style={{ color: "var(--muted)", fontSize: 12, marginTop: 8 }}>
-          提示：GATE 与 BINANCE 均已接入信号源采集。币安导入时会先用官方接口校验 portfolioId，通过后自动触发后台回填（昵称、收益曲线、平仓历史，约 1 分钟可用）；其余交易所仅人工录入待选池。
+          提示：GATE 自动采集带单广场；BINANCE 每日同步官方带单榜，新面孔自动进入待选池（只入池、不自动上架）。币安手动导入时会先用官方接口校验 portfolioId，通过后自动触发后台回填（昵称、收益曲线、平仓历史，约 1 分钟可用）；其余交易所仅人工录入待选池。
         </div>
       </div>
 
@@ -451,7 +451,7 @@ export default function AdminStrategiesPage() {
                   <td><PosBadge hide={s.hide_position} /></td>
                   <td>{STYLE_OPTIONS.find((o) => o.v === s.style)?.label || s.style}</td>
                   <td>{riskBadge(s.risk_rating)}</td>
-                  <td className="num" style={{ color: s.roi_30d >= 0 ? "var(--success)" : "#f87171" }}>{s.roi_30d >= 0 ? "+" : ""}{s.roi_30d.toFixed(1)}%</td>
+                  <td className="num" style={{ color: s.roi_30d >= 0 ? "var(--success)" : "var(--danger)" }}>{s.roi_30d >= 0 ? "+" : ""}{s.roi_30d.toFixed(1)}%</td>
                   <td className="num">{s.followers || 0}</td>
                   <td>{statusBadge(s.status)}</td>
                   <td>
@@ -557,7 +557,7 @@ export default function AdminStrategiesPage() {
                       </td>
                     </tr>
                     {r.style && (
-                      <tr style={{ background: "rgba(255,255,255,0.015)" }}>
+                      <tr style={{ background: "var(--surface-hover)" }}>
                         <td colSpan={10} style={{ color: "var(--muted)", paddingTop: 6, paddingBottom: 6 }}>
                           <div style={{ lineHeight: 1.7 }}>
                             <div><b style={{ color: "var(--fg)" }}>风格</b>：{r.style.replace(/\|/g, " / ")}　<b style={{ color: "var(--fg)" }}>跟单区间</b>：{r.min_follow_amount || "-"} ~ {r.max_follow_amount || "-"} USDT</div>
@@ -580,7 +580,7 @@ export default function AdminStrategiesPage() {
         <div className="modal-overlay">
           <div className={`modal${gatePassed(listTarget) ? "" : " danger"}`}>
             <div className="modal-hdr">
-              <div className="modal-title" style={{ color: gatePassed(listTarget) ? undefined : "#f87171" }}>
+              <div className="modal-title" style={{ color: gatePassed(listTarget) ? undefined : "var(--danger)" }}>
                 {gatePassed(listTarget) ? "确认上架？" : "强制上架（G04 豁免）"}
               </div>
               <button className="modal-close" onClick={() => setListTarget(null)}>✕</button>
@@ -589,7 +589,7 @@ export default function AdminStrategiesPage() {
               {gatePassed(listTarget) ? (
                 <><strong style={{ color: "var(--fg)" }}>{listTarget.name}</strong> 已通过 G04 门槛校验，上架后将出现在用户端策略广场</>
               ) : (
-                <><strong style={{ color: "#f87171" }}>{listTarget.name}</strong> 未通过门槛校验（{gateFailures(listTarget).join(" / ")}）。强制上架必须填写原因，并将写入审计日志。</>
+                <><strong style={{ color: "var(--danger)" }}>{listTarget.name}</strong> 未通过门槛校验（{gateFailures(listTarget).join(" / ")}）。强制上架必须填写原因，并将写入审计日志。</>
               )}
               <div style={{ marginTop: 6 }}>
                 {listTarget.hide_position === true ? (
@@ -687,11 +687,11 @@ export default function AdminStrategiesPage() {
         <div className="modal-overlay">
           <div className="modal danger">
             <div className="modal-hdr">
-              <div className="modal-title" style={{ color: "#f87171" }}>确认下架？</div>
+              <div className="modal-title" style={{ color: "var(--danger)" }}>确认下架？</div>
               <button className="modal-close" onClick={() => setDelistTarget(null)}>✕</button>
             </div>
             <div style={{ fontSize: 12, color: "var(--muted)" }}>
-              下架 <strong style={{ color: "#f87171" }}>{delistTarget.display_name}</strong> 后：策略广场不再展示，<strong style={{ color: "var(--fg)" }}>已有跟单机器人暂停开仓，可正常平仓</strong>。
+              下架 <strong style={{ color: "var(--danger)" }}>{delistTarget.display_name}</strong> 后：策略广场不再展示，<strong style={{ color: "var(--fg)" }}>已有跟单机器人暂停开仓，可正常平仓</strong>。
             </div>
             <div className="modal-btn-row">
               <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setDelistTarget(null)}>取消</button>

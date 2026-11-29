@@ -35,10 +35,10 @@ const FAIL_NAMES: Record<string, string> = {
 
 /** 动作标签配色（对齐设计稿 act-open/add/reduce/close）。 */
 const ACTION_TAG_STYLE: Record<string, React.CSSProperties> = {
-  open: { background: "rgba(22,163,74,0.12)", color: "#28c464" },
-  add: { background: "rgba(0,212,170,0.12)", color: "#00d4aa" },
-  reduce: { background: "rgba(234,179,8,0.12)", color: "#eab308" },
-  close: { background: "rgba(239,68,68,0.12)", color: "#f87171" },
+  open: { background: "var(--success-soft)", color: "var(--success)" },
+  add: { background: "var(--accent-soft)", color: "var(--accent)" },
+  reduce: { background: "var(--warning-soft)", color: "var(--warning)" },
+  close: { background: "var(--danger-soft)", color: "var(--danger)" },
 };
 
 function fmtTime(iso: string | null): string {
@@ -118,15 +118,15 @@ export default function AdminOrdersPage() {
 
   const chipStyle = (active: boolean): React.CSSProperties => ({
     padding: "5px 14px", borderRadius: 999, border: "1px solid",
-    borderColor: active ? "rgba(239,68,68,0.4)" : "var(--rule)",
-    background: active ? "rgba(239,68,68,0.1)" : "transparent",
+    borderColor: active ? "var(--admin-red-border)" : "var(--rule)",
+    background: active ? "var(--admin-red-soft)" : "transparent",
     color: active ? "var(--admin-red)" : "var(--muted)",
     fontSize: 12, fontWeight: active ? 500 : 400, cursor: "pointer", fontFamily: "inherit", transition: "all .15s",
   });
   const pageBtn = (active: boolean): React.CSSProperties => ({
     width: 32, height: 32, borderRadius: 4, border: "1px solid",
-    borderColor: active ? "rgba(239,68,68,0.4)" : "var(--rule)",
-    background: active ? "rgba(239,68,68,0.1)" : "transparent",
+    borderColor: active ? "var(--admin-red-border)" : "var(--rule)",
+    background: active ? "var(--admin-red-soft)" : "transparent",
     color: active ? "var(--admin-red)" : "var(--muted)",
     cursor: "pointer", fontFamily: "var(--font-geist-mono), monospace", fontSize: 12,
   });
@@ -160,7 +160,7 @@ export default function AdminOrdersPage() {
         </div>
         <div className="kpi-card">
           <div className="kpi-l">执行失败</div>
-          <div className="kpi-v" style={(kpi?.failed ?? 0) > 0 ? { color: "#f87171" } : undefined}>{kpi ? kpi.failed.toLocaleString() : "-"}</div>
+          <div className="kpi-v" style={(kpi?.failed ?? 0) > 0 ? { color: "var(--danger)" } : undefined}>{kpi ? kpi.failed.toLocaleString() : "-"}</div>
           <div className="kpi-s">笔 · 已归类</div>
         </div>
         <div className="kpi-card">
@@ -179,12 +179,12 @@ export default function AdminOrdersPage() {
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {FAIL_CATS.map((c) => (
             <span key={c} style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 10, padding: "3px 10px", borderRadius: 4, border: "1px solid var(--rule)", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 6 }}>
-              {FAIL_NAMES[c]} <b style={{ fontWeight: 600, color: "#f87171" }}>{failure?.breakdown[c] ?? 0}</b>
+              {FAIL_NAMES[c]} <b style={{ fontWeight: 600, color: "var(--danger)" }}>{failure?.breakdown[c] ?? 0}</b>
             </span>
           ))}
           {extraCats.map((c) => (
-            <span key={c} style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 10, padding: "3px 10px", borderRadius: 4, border: "1px solid rgba(239,68,68,0.3)", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 6 }}>
-              {FAIL_NAMES[c] || c} <b style={{ fontWeight: 600, color: "#f87171" }}>{failure?.breakdown[c] ?? 0}</b>
+            <span key={c} style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 10, padding: "3px 10px", borderRadius: 4, border: "1px solid var(--danger-border)", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 6 }}>
+              {FAIL_NAMES[c] || c} <b style={{ fontWeight: 600, color: "var(--danger)" }}>{failure?.breakdown[c] ?? 0}</b>
             </span>
           ))}
         </div>
@@ -245,7 +245,7 @@ export default function AdminOrdersPage() {
                       {o.action_label || o.action}
                     </span>
                   </td>
-                  <td style={{ color: o.side === "long" ? "#28c464" : o.side === "short" ? "#f87171" : "var(--muted)" }}>
+                  <td style={{ color: o.side === "long" ? "var(--success)" : o.side === "short" ? "var(--danger)" : "var(--muted)" }}>
                     {o.side === "long" ? "多" : o.side === "short" ? "空" : "-"}
                   </td>
                   <td className="num">{o.symbol || "-"}</td>

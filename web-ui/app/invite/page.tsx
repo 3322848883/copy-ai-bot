@@ -462,9 +462,16 @@ export default function InvitePage() {
                   <path d={cumPath} fill="none" style={{ stroke: "var(--secondary)" }} strokeWidth="1.5" strokeDasharray="3 4" />
                 </svg>
               ) : (
-                <div className="empty-state" style={{ minHeight: 200, border: "none" }}>
-                  <div className="es-ic">⌁</div>
-                  <div style={{ fontSize: 13 }}>近 {range} 天暂无邀请收益</div>
+                <div className="chart-empty">
+                  <div className="chart-empty-num">0.00<span>U</span></div>
+                  <div className="chart-empty-kicker">近 {range} 天邀请收益</div>
+                  <p>好友完成注册并产生交易后，返佣会在这里按日累计</p>
+                  <button
+                    className="btn btn-secondary"
+                    onClick={() => copyText(shareUrl, "分享链接已复制，去发送给好友吧")}
+                  >
+                    复制邀请链接
+                  </button>
                 </div>
               )}
             </div>

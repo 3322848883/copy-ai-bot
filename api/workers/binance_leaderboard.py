@@ -6,7 +6,8 @@
     口径与榜单/前台展示不一致（且 aum 缺失时 ROI 记 0）；
   - 策略广场展示的是带单榜口径（7D/30D/90D ROI、胜率、最大回撤、跟单人数），
     本任务直接读取榜单，保证价格/收益与币安官方页面一致。
-  - 仅刷新已在库的币安交易员（不自动上架陌生人）；单位与 Gate 画像一致：
+  - 刷新已在库的币安交易员画像；同时把榜单中未见过的带单员自动写入待选池
+    （只入池、不自动上架，每日新增上限 binance_auto_pool_limit）。单位与 Gate 一致：
     ROI/胜率/回撤均为「百分数」（如 231.3 表示 231.3%）。
 """
 from __future__ import annotations
@@ -90,10 +91,29 @@ async def _fetch_period(client: httpx.AsyncClient, time_range: str, pages: int) 
     return rows
 
 
+async def _save_profile(
+    db, trader_id: int, item30: dict, item7: dict | None, item90: dict | None
+) -> None:
+    """当日画像 upsert（榜单口径，与 Gate 一致）。"""
+    from api.models.signal import TraderProfile
+
+    values = {
+        "trader_id": trader_id,
+        "snapshot_date": date.today(),
+        **_profile_values(item30, item7, item90),
+    }
+    stmt = pg_insert(TraderProfile).values(**values)
+    stmt = stmt.on_conflict_do_update(
+        constraint="uq_trader_profile_date",
+        set_={k: v for k, v in values.items() if k not in ("trader_id", "snapshot_date")},
+    )
+    await db.execute(stmt)
+
+
 async def run_binance_leaderboard_sync(limit: int = 200) -> int:
-    """刷新库内币安交易员的榜单画像，返回更新条数。"""
+    """刷新库内币安交易员画像，并把榜单新面孔自动写入待选池，返回处理条数。"""
     from api.db.session import get_session_factory
-    from api.models.signal import Trader, TraderProfile
+    from api.models.signal import Trader
 
     settings = get_settings()
     pages = max(1, min(4, math.ceil(max(limit, 1) / PAGE_SIZE)))
@@ -108,31 +128,49 @@ async def run_binance_leaderboard_sync(limit: int = 200) -> int:
 
     factory = get_session_factory()
     updated = 0
+    created = 0
     async with factory() as db:
         traders = (await db.execute(select(Trader).where(Trader.exchange == "binance"))).scalars().all()
+        known = {str(t.trader_id) for t in traders}
         for trader in traders:
-            item30 = m30.get(str(trader.trader_id))
+            pid = str(trader.trader_id)
+            item30 = m30.get(pid)
             if item30 is None:
                 continue  # 榜单未见（已关闭/不在前 N）：保留原画像，不臆造
             nick = item30.get("nickname")
             if nick and nick != trader.name:
                 trader.name = nick
             trader.followers = int(item30.get("currentCopyCount") or trader.followers or 0)
-            values = {
-                "trader_id": trader.id,
-                "snapshot_date": date.today(),
-                **_profile_values(item30, m7.get(str(trader.trader_id)), m90.get(str(trader.trader_id))),
-            }
-            stmt = pg_insert(TraderProfile).values(**values)
-            stmt = stmt.on_conflict_do_update(
-                constraint="uq_trader_profile_date",
-                set_={k: v for k, v in values.items() if k not in ("trader_id", "snapshot_date")},
-            )
-            await db.execute(stmt)
+            await _save_profile(db, trader.id, item30, m7.get(pid), m90.get(pid))
             updated += 1
+
+        # ★ 自动入池：榜单里的新面孔写入 Trader（无 Strategy → 出现在待选池），不自动上架
+        if settings.binance_auto_pool_enabled and settings.binance_auto_pool_limit > 0:
+            for pid, item30 in m30.items():
+                if created >= settings.binance_auto_pool_limit:
+                    break
+                if pid in known:
+                    continue
+                nick = str(item30.get("nickname") or "").strip()[:64] or None
+                trader = Trader(
+                    exchange="binance",
+                    trader_id=pid,
+                    name=nick,
+                    followers=int(item30.get("currentCopyCount") or 0),
+                    hide_position=None,
+                )
+                db.add(trader)
+                await db.flush()
+                await _save_profile(db, trader.id, item30, m7.get(pid), m90.get(pid))
+                known.add(pid)
+                created += 1
+
         await db.commit()
-    logger.info("binance leaderboard profiles synced: %s/%s", updated, len(traders))
-    return updated
+    logger.info(
+        "binance leaderboard synced: updated=%s created=%s (in-pool cap=%s)",
+        updated, created, settings.binance_auto_pool_limit,
+    )
+    return updated + created
 
 
 @celery_app.task(name="profile.sync_binance_leaderboard")

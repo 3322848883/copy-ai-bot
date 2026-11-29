@@ -259,11 +259,11 @@ export default function AdminSignalSessionPage() {
 
       {/* 功能未启用 */}
       {status && !status.enabled && (
-        <div className="panel" style={{ borderColor: "rgba(239,68,68,0.4)" }}>
+        <div className="panel" style={{ borderColor: "var(--danger-border)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <span style={{ fontSize: 18, color: "#f87171" }}>⚠</span>
+            <span style={{ fontSize: 18, color: "var(--danger)" }}>⚠</span>
             <div>
-              <div style={{ fontWeight: 600, color: "#f87171" }}>signal_session 功能未启用</div>
+              <div style={{ fontWeight: 600, color: "var(--danger)" }}>signal_session 功能未启用</div>
               <div style={{ color: "var(--muted)", fontSize: 12, marginTop: 4 }}>
                 请在 config 中设置 <code style={{ fontFamily: "var(--font-geist-mono), monospace" }}>signal_session_enabled: true</code> 后重启 API 服务；启用后可在此完成 Gate 登录并搜索带单员。
               </div>
@@ -326,7 +326,7 @@ export default function AdminSignalSessionPage() {
               { n: "③", t: "复用登录态", d: "信号源 fetch 复用", on: status.logged_in && status.has_persisted },
             ].map((s, i) => (
               <div key={s.n} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 14px", borderRadius: 6, border: "1px solid", borderColor: s.on ? "rgba(239,68,68,0.4)" : "var(--rule)", background: s.on ? "rgba(239,68,68,0.06)" : "transparent" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 14px", borderRadius: 6, border: "1px solid", borderColor: s.on ? "var(--danger-border)" : "var(--rule)", background: s.on ? "var(--danger-soft)" : "transparent" }}>
                   <span style={{ fontFamily: "var(--font-geist-mono), monospace", fontSize: 13, color: s.on ? "var(--admin-red)" : "var(--muted)" }}>{s.n}</span>
                   <div>
                     <div style={{ fontSize: 12, fontWeight: 600, color: s.on ? "var(--fg)" : "var(--muted)" }}>{s.t}</div>
@@ -374,7 +374,7 @@ export default function AdminSignalSessionPage() {
           {imgSrc ? (
             <div
               ref={viewRef}
-              style={{ position: "relative", width: "100%", border: "1px solid var(--rule)", borderRadius: 8, overflow: "hidden", cursor: "crosshair", aspectRatio: `${REMOTE_W}/${REMOTE_H}`, background: "#0b0e14" }}
+              style={{ position: "relative", width: "100%", border: "1px solid var(--rule)", borderRadius: 8, overflow: "hidden", cursor: "crosshair", aspectRatio: `${REMOTE_W}/${REMOTE_H}`, background: "var(--surface-dim)" }}
               onMouseMove={(e) => { markInteracting(); const p = toRemote(e); sendEvent({ type: "mousemove", x: p.x, y: p.y }); }}
               onMouseDown={(e) => { markInteracting(); }}
               onClick={(e) => { markInteracting(); const p = toRemote(e); sendEvent({ type: "click", x: p.x, y: p.y, button: "left" }); }}
@@ -445,9 +445,9 @@ export default function AdminSignalSessionPage() {
                     <tr key={String(r.leader_id)}>
                       <td style={{ fontFamily: "var(--font-geist-mono), monospace" }}>{r.leader_id}</td>
                       <td style={{ fontFamily: "var(--font-geist-mono), monospace" }}>{r.nick || "—"}</td>
-                      <td className="num" style={{ color: r.roi_30d >= 0 ? "var(--success)" : "#f87171" }}>{r.roi_30d.toFixed(1)}%</td>
+                      <td className="num" style={{ color: r.roi_30d >= 0 ? "var(--success)" : "var(--danger)" }}>{r.roi_30d.toFixed(1)}%</td>
                       <td className="num">{r.win_rate_all.toFixed(1)}%</td>
-                      <td className="num" style={{ color: r.max_drawdown > 30 ? "#f87171" : undefined }}>{r.max_drawdown.toFixed(1)}%</td>
+                      <td className="num" style={{ color: r.max_drawdown > 30 ? "var(--danger)" : undefined }}>{r.max_drawdown.toFixed(1)}%</td>
                       <td className="num">{r.followers.toLocaleString()}</td>
                       <td>
                         {r.is_follow ? <span className="badge badge-info">已跟单</span> : r.is_full ? <span className="badge badge-warn">已满员</span> : <span className="badge badge-muted">可跟单</span>}

@@ -42,8 +42,9 @@ class PlanIn(BaseModel):
     trial: bool = False
     max_purchase: int | None = None
     enabled: bool = True
-    # ★ 订阅权益：可同时监控的交易员数（null=不限）/ 允许的推送渠道（null=全部）
+    # ★ 订阅权益：可同时监控的交易员数 / 可连接交易所账户数（null=不限）/ 允许的推送渠道（null=全部）
     max_bots: int | None = Field(default=None, ge=0)
+    max_exchange_accounts: int | None = Field(default=None, ge=0)
     push_channels: list[str] | None = None
 
 

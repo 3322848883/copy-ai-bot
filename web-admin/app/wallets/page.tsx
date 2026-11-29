@@ -113,7 +113,7 @@ export default function AdminWalletsPage() {
   const cards: { label: string; val: number | undefined; sub: string; color?: string }[] = [
     { label: "累计奖励", val: summary?.total_usdt, sub: "USDT · 全平台" },
     { label: "可提现", val: summary?.available_usdt, sub: "USDT", color: "var(--success)" },
-    { label: "提现中", val: summary?.withdrawing_usdt, sub: "USDT", color: "#60a5fa" },
+    { label: "提现中", val: summary?.withdrawing_usdt, sub: "USDT", color: "var(--info)" },
     { label: "已提现", val: summary?.paid_usdt, sub: "USDT" },
     { label: "冻结", val: summary?.frozen_usdt, sub: "USDT · 48h 风控", color: "var(--danger)" },
   ];
@@ -162,7 +162,7 @@ export default function AdminWalletsPage() {
                   <td className="sub-ref">{l.created_at?.slice(0, 16) || "-"}</td>
                   <td style={{ fontFamily: MONO }}>{l.owner_email}</td>
                   <td>{sourceLabel(l)}</td>
-                  <td className="num" style={{ color: l.amount_usdt >= 0 ? "var(--success)" : "#f87171" }}>
+                  <td className="num" style={{ color: l.amount_usdt >= 0 ? "var(--success)" : "var(--danger)" }}>
                     {l.amount_usdt >= 0 ? "+" : ""}{l.amount_usdt.toFixed(2)}
                   </td>
                   <td>{statusBadge(l)}</td>
@@ -183,7 +183,7 @@ export default function AdminWalletsPage() {
         <div className="modal-overlay" style={{ zIndex: 500 }}>
           <div className="modal danger">
             <div className="modal-hdr">
-              <div className="modal-title" style={{ color: "#f87171" }}>
+              <div className="modal-title" style={{ color: "var(--danger)" }}>
                 {adjust.mode === "debit" ? "手动扣除奖励" : "手动补发奖励"}
               </div>
               <button className="modal-close" onClick={() => setAdjust(null)}>✕</button>

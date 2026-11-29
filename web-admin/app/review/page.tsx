@@ -124,7 +124,7 @@ export default function AdminReviewPage() {
                 style={{
                   padding: "5px 14px", borderRadius: 999, height: "auto", minWidth: 0, fontSize: 12,
                   border: pFilter === key ? "1px solid var(--admin-red-border)" : "1px solid var(--rule)",
-                  background: pFilter === key ? "rgba(239,68,68,0.1)" : "transparent",
+                  background: pFilter === key ? "var(--admin-red-soft)" : "transparent",
                   color: pFilter === key ? "var(--admin-red)" : "var(--muted)",
                 }}
                 onClick={() => setPFilter(key)}
@@ -204,7 +204,7 @@ export default function AdminReviewPage() {
               style={{
                 padding: "5px 14px", borderRadius: 999, height: "auto", minWidth: 0, fontSize: 12,
                 border: dFilter === key ? "1px solid var(--admin-red-border)" : "1px solid var(--rule)",
-                background: dFilter === key ? "rgba(239,68,68,0.1)" : "transparent",
+                background: dFilter === key ? "var(--admin-red-soft)" : "transparent",
                 color: dFilter === key ? "var(--admin-red)" : "var(--muted)",
               }}
               onClick={() => setDFilter(key)}

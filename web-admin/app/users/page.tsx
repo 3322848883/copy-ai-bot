@@ -188,8 +188,8 @@ export default function AdminUsersPage() {
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pageBtn = (active: boolean): React.CSSProperties => ({
     width: 32, height: 32, borderRadius: 4, border: "1px solid",
-    borderColor: active ? "rgba(239,68,68,0.4)" : "var(--rule)",
-    background: active ? "rgba(239,68,68,0.1)" : "transparent",
+    borderColor: active ? "var(--admin-red-border)" : "var(--rule)",
+    background: active ? "var(--admin-red-soft)" : "transparent",
     color: active ? "var(--admin-red)" : "var(--muted)",
     cursor: "pointer", fontFamily: "var(--font-geist-mono), monospace", fontSize: 12,
   });
@@ -268,7 +268,7 @@ export default function AdminUsersPage() {
             style={{
               padding: "5px 14px", borderRadius: 999, height: "auto", minWidth: 0, fontSize: 12,
               border: filter === f.key ? "1px solid var(--admin-red-border)" : "1px solid var(--rule)",
-              background: filter === f.key ? "rgba(239,68,68,0.1)" : "transparent",
+              background: filter === f.key ? "var(--admin-red-soft)" : "transparent",
               color: filter === f.key ? "var(--admin-red)" : "var(--muted)",
               fontWeight: filter === f.key ? 500 : 400,
             }}
@@ -443,5 +443,5 @@ export default function AdminUsersPage() {
 }
 
 const secLabel: React.CSSProperties = { fontSize: 10, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.06em", marginTop: 4 };
-const rowStyle: React.CSSProperties = { display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid rgba(255,255,255,0.04)", fontSize: 12 };
+const rowStyle: React.CSSProperties = { display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--rule-soft)", fontSize: 12 };
 const monoVal: React.CSSProperties = { fontFamily: "var(--font-geist-mono), monospace" };

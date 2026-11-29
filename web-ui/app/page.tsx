@@ -158,7 +158,6 @@ export default function Home() {
   // 新手引导步骤状态（G23：has_api + has_bot 时隐藏）
   const showOnboard = onboarding && (!onboarding.has_api || !onboarding.has_bot);
 
-  const totalPnl = data?.metrics?.total_pnl_usdt ?? 0;
 
   return (
     <main style={{ minHeight: "100vh", position: "relative" }}>
@@ -220,18 +219,16 @@ export default function Home() {
                 </div>
                 <div style={{ display: "flex", gap: 40, marginTop: 26, flexWrap: "wrap" }}>
                   <div>
-                    <div style={{ fontSize: 8.5, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.16em", fontFamily: "var(--font-geist-mono)" }}>接入信号源</div>
-                    <div style={{ fontSize: 22, fontWeight: 500, fontFamily: "var(--font-geist-mono)", letterSpacing: "-0.03em", marginTop: 4 }}>5+</div>
+                    <div style={{ fontSize: 8.5, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.16em", fontFamily: "var(--font-geist-mono)" }}>支持交易所</div>
+                    <div style={{ fontSize: 22, fontWeight: 500, fontFamily: "var(--font-geist-mono)", letterSpacing: "-0.03em", marginTop: 4 }}>6 大</div>
                   </div>
                   <div>
-                    <div style={{ fontSize: 8.5, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.16em", fontFamily: "var(--font-geist-mono)" }}>运行机器人</div>
-                    <div style={{ fontSize: 22, fontWeight: 500, fontFamily: "var(--font-geist-mono)", letterSpacing: "-0.03em", marginTop: 4 }}>{data.metrics.running_bots}</div>
+                    <div style={{ fontSize: 8.5, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.16em", fontFamily: "var(--font-geist-mono)" }}>信号源扫描</div>
+                    <div style={{ fontSize: 22, fontWeight: 500, fontFamily: "var(--font-geist-mono)", letterSpacing: "-0.03em", marginTop: 4 }}>7×24</div>
                   </div>
                   <div>
-                    <div style={{ fontSize: 8.5, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.16em", fontFamily: "var(--font-geist-mono)" }}>未实现盈亏</div>
-                    <div style={{ fontSize: 22, fontWeight: 500, fontFamily: "var(--font-geist-mono)", letterSpacing: "-0.03em", marginTop: 4, color: totalPnl >= 0 ? "var(--success)" : "var(--danger)" }}>
-                      {totalPnl >= 0 ? "+" : ""}{fmt(totalPnl)}
-                    </div>
+                    <div style={{ fontSize: 8.5, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.16em", fontFamily: "var(--font-geist-mono)" }}>信号执行</div>
+                    <div style={{ fontSize: 22, fontWeight: 500, fontFamily: "var(--font-geist-mono)", letterSpacing: "-0.03em", marginTop: 4 }}>秒级</div>
                   </div>
                 </div>
               </div>
