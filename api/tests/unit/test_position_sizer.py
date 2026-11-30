@@ -5,8 +5,8 @@ import pytest
 from api.services.copyengine.sizer import Contract, PositionSizer
 
 
-def test_fixed_amount_is_order_margin_and_leverage_expands_notional():
-    """固定 5 USDT、10x = 约 5 USDT 保证金、50 USDT 名义仓位。"""
+def test_fixed_amount_is_order_notional_and_leverage_reduces_margin():
+    """固定 50 USDT 名义、10x = 约 5 USDT 保证金（不是 50 保证金）。"""
     sizer = PositionSizer(
         Contract(
             exchange="gate",
@@ -19,7 +19,7 @@ def test_fixed_amount_is_order_margin_and_leverage_expands_notional():
 
     intent = sizer.compute(
         amount_mode="fixed",
-        fixed_amount_usdt=5,
+        fixed_amount_usdt=50,
         percent=None,
         account_free_usdt=100,
         leverage=10,
@@ -31,7 +31,7 @@ def test_fixed_amount_is_order_margin_and_leverage_expands_notional():
     assert intent.margin_usdt == pytest.approx(5)
 
 
-def test_fixed_amount_rounds_down_without_exceeding_requested_margin():
+def test_fixed_amount_rounds_down_without_exceeding_requested_notional():
     sizer = PositionSizer(
         Contract(
             exchange="gate",
@@ -44,7 +44,7 @@ def test_fixed_amount_rounds_down_without_exceeding_requested_margin():
 
     intent = sizer.compute(
         amount_mode="fixed",
-        fixed_amount_usdt=5,
+        fixed_amount_usdt=50,
         percent=None,
         account_free_usdt=100,
         leverage=10,
@@ -52,6 +52,7 @@ def test_fixed_amount_rounds_down_without_exceeding_requested_margin():
     )
 
     assert intent.qty == 39
+    assert intent.notional_usdt <= 50
     assert intent.margin_usdt <= 5
 
 

@@ -28,6 +28,9 @@ class BotCreate(BaseModel):
     sync_on_join: Literal["new_only", "sync_existing"] = "new_only"
     margin_mode: Literal["isolated", "cross"] = "isolated"  # ★ G07
     max_total_position_usdt: float = Field(default=10_000.0, gt=0)
+    # ★ 保证金预算：本机器人累计最多占用（none=不限制 / fixed=固定 USDT / equity_pct=权益百分比）
+    margin_budget_mode: Literal["none", "fixed", "equity_pct"] = "none"
+    margin_budget_value: float | None = Field(default=None, gt=0)
     paper: bool = False  # ★ M6 T6.2 沙箱模拟盘
     paper_start_balance: float | None = Field(default=None, gt=0)  # 模拟盘初始资金
 
@@ -50,6 +53,8 @@ class BotConfigUpdate(BaseModel):
     amount_mode: Literal["fixed", "percent", "position_ratio"] | None = None
     fixed_amount_usdt: float | None = Field(default=None, gt=0)
     leverage_mode: Literal["fixed", "follow", "max"] | None = None
+    margin_budget_mode: Literal["none", "fixed", "equity_pct"] | None = None
+    margin_budget_value: float | None = Field(default=None, gt=0)
 
 
 @router.post("")
@@ -68,6 +73,8 @@ async def create_bot(body: BotCreate, db: DbDep = None, user_id: int = Depends(g
         sync_on_join=body.sync_on_join,
         margin_mode=body.margin_mode,
         max_total_position_usdt=body.max_total_position_usdt,
+        margin_budget_mode=body.margin_budget_mode,
+        margin_budget_value=body.margin_budget_value,
         paper=body.paper,
         paper_start_balance=body.paper_start_balance,
     )
@@ -97,10 +104,12 @@ async def update_config(bot_id: int, body: BotConfigUpdate, db: DbDep = None, us
         percent=body.percent, leverage=body.leverage, margin_mode=body.margin_mode,
         max_total_position_usdt=body.max_total_position_usdt,
         amount_mode=body.amount_mode, fixed_amount_usdt=body.fixed_amount_usdt,
+        margin_budget_mode=body.margin_budget_mode, margin_budget_value=body.margin_budget_value,
     )
     return {"id": bot.id, "status": bot.status, "percent": bot.percent, "leverage": bot.leverage,
             "leverage_mode": bot.leverage_mode, "sync_on_join": bot.sync_on_join,
-            "margin_mode": bot.margin_mode, "max_total_position_usdt": bot.max_total_position_usdt}
+            "margin_mode": bot.margin_mode, "max_total_position_usdt": bot.max_total_position_usdt,
+            "margin_budget_mode": bot.margin_budget_mode, "margin_budget_value": bot.margin_budget_value}
 
 
 @router.delete("/{bot_id}")

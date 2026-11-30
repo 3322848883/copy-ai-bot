@@ -4,13 +4,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.models.bot import CopyBot, CopyOrder
+from api.models.bot import CopyBot, CopyOrder, PositionSnapshot
 from api.models.signal import Strategy
 from api.models.user import ApiKey
 from api.services.billing.service import BillingService
@@ -25,6 +25,19 @@ _TICKER_TTL = 10.0
 _ticker_cache: list[dict] = []
 _ticker_fetched_at: float = 0.0
 _ticker_lock = asyncio.Lock()
+
+# 「今日收益」按北京时间自然日统计（用户主要在国内；UTC 日界会让今日在上午 8 点才切换）
+_CST = timezone(timedelta(hours=8))
+
+
+def _cst_today_start_utc() -> datetime:
+    start = datetime.now(_CST).replace(hour=0, minute=0, second=0, microsecond=0)
+    return start.astimezone(timezone.utc)
+
+
+# 账户总资产缓存（user_id → (monotonic, usdt|None)）；交易所私有 API 不宜每次看板刷新都打
+_ASSETS_TTL = 60.0
+_assets_cache: dict[int, tuple[float, float | None]] = {}
 
 
 async def _fetch_tickers() -> list[dict]:
@@ -76,6 +89,26 @@ class DashboardService:
         running = [b for b in bots if b["status"] == "active"]
         total_pnl = sum(b["pnl"]["unrealized_pnl_usdt"] for b in bots)
 
+        # ★ 跟单收益：只统计实盘机器人（模拟盘初始资金是虚拟的，计入会误导）
+        #   多账户/多机器人不会重复计算——每个仓位只属于一个机器人，按机器人求和即可。
+        live_bots = [b for b in bots if not b.get("paper")]
+        live_realized = sum(float(b["pnl"].get("realized_pnl_usdt") or 0) for b in live_bots)
+        live_unrealized = sum(float(b["pnl"].get("unrealized_pnl_usdt") or 0) for b in live_bots)
+        total_profit = round(live_realized + live_unrealized, 2)
+        today_realized = await self._today_realized(user_id)
+        # 总资产（实盘账户 USDT 合计）与行情并发查询；拿不到资产时收益率为 None
+        tickers, total_assets = await asyncio.gather(_fetch_tickers(), self._total_assets(user_id))
+        profit_rate = (
+            round(total_profit / total_assets * 100, 2)
+            if total_assets is not None and total_assets > 0
+            else None
+        )
+        today_profit_rate = (
+            round(today_realized / total_assets * 100, 2)
+            if total_assets is not None and total_assets > 0
+            else None
+        )
+
         # 订阅
         sub = await BillingService(self.db).get_active_subscription(user_id)
         sub_info = {"active": False}
@@ -111,13 +144,82 @@ class DashboardService:
                 "running_bots": len(running),
                 "total_bots": len(bots),
                 "total_pnl_usdt": round(total_pnl, 2),
+                # 累计跟单收益 = 已实现 + 当前浮动（仅实盘）
+                "total_profit_usdt": total_profit,
+                # 收益率 = 累计收益 / 实盘账户总资产（USDT 合计）
+                "profit_rate_pct": profit_rate,
+                "total_assets_usdt": total_assets,
+                # 今日已实现收益（北京时间 0 点起，仅实盘）
+                "today_profit_usdt": today_realized,
+                # 今日收益率 = 今日已实现收益 / 实盘账户总资产
+                "today_profit_rate_pct": today_profit_rate,
                 "subscription": sub_info,
             },
             "onboarding": onboarding,
             "bots": bots,
             "recent_orders": recent_orders,
-            "tickers": await _fetch_tickers(),
+            "tickers": tickers,
         }
+
+    async def _total_assets(self, user_id: int) -> float | None:
+        """实盘账户 USDT 总资产（多账户汇总；无账户/全部查询失败 → None）。
+
+        与 /v1/apikeys/balances 同源（free + locked）。缓存 60s，避免每次刷新打交易所私有 API。
+        """
+        now = time.monotonic()
+        hit = _assets_cache.get(user_id)
+        if hit is not None and now - hit[0] < _ASSETS_TTL:
+            return hit[1]
+
+        from api.exchange_clients.registry import get_adapter
+        from api.models.user import ApiKey
+        from api.services.apikeyvault.service import decrypt_credentials
+
+        rows = (
+            await self.db.execute(
+                select(ApiKey).where(ApiKey.user_id == user_id, ApiKey.status == "active")
+            )
+        ).scalars().all()
+
+        total: float | None = None
+        if rows:
+            async def _one(k: ApiKey) -> float | None:
+                try:
+                    api_key, api_secret, passphrase = decrypt_credentials(None, k)
+                    items = await get_adapter(k.exchange).fetch_balance(api_key, api_secret, passphrase)
+                    return sum(
+                        float(i.free) + float(i.locked)
+                        for i in items
+                        if str(i.asset).upper() == "USDT"
+                    )
+                except Exception as exc:  # noqa: BLE001 单账户失败不影响其它账户
+                    logger.warning("dashboard 查询账户余额失败 api_key_id=%s: %s", k.id, exc)
+                    return None
+
+            vals = await asyncio.gather(*(_one(k) for k in rows))
+            ok = [v for v in vals if v is not None]
+            if ok:
+                total = round(sum(ok), 2)
+
+        _assets_cache[user_id] = (now, total)
+        return total
+
+    async def _today_realized(self, user_id: int) -> float:
+        """北京时间今日已实现盈亏（仅实盘）。
+
+        以平仓快照的 updated_at 作为平仓时间：仓行平仓后不再更新，updated_at ≈ 平仓时刻。
+        """
+        value = await self.db.scalar(
+            select(func.coalesce(func.sum(PositionSnapshot.realized_pnl), 0.0))
+            .join(CopyBot, CopyBot.id == PositionSnapshot.bot_id)
+            .where(
+                CopyBot.user_id == user_id,
+                CopyBot.paper.is_(False),
+                PositionSnapshot.is_open.is_(False),
+                PositionSnapshot.updated_at >= _cst_today_start_utc(),
+            )
+        )
+        return round(float(value or 0.0), 2)
 
     async def _recent_orders(self, user_id: int, limit: int = 8) -> list[dict]:
         """最近跟单订单：按用户机器人关联 CopyOrder，倒序取最近 limit 条。"""

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from api.db.base import Base, TimestampMixin
@@ -19,6 +19,7 @@ class CopyBot(TimestampMixin, Base):
     # ★ 模拟盘不触达交易所，无需 API Key（实盘由应用层强制要求）
     api_key_id: Mapped[int | None] = mapped_column(ForeignKey("api_keys.id"), nullable=True)
     amount_mode: Mapped[str] = mapped_column(String(16), default="percent")  # fixed / percent / position_ratio
+    # ★ 固定模式：每笔名义价值（USDT），所需保证金 = 名义 / 杠杆
     fixed_amount_usdt: Mapped[float | None] = mapped_column(Float, nullable=True)
     percent: Mapped[float | None] = mapped_column(Float, nullable=True)
     leverage: Mapped[int] = mapped_column(Integer, default=10)
@@ -28,6 +29,10 @@ class CopyBot(TimestampMixin, Base):
     sync_on_join: Mapped[str] = mapped_column(String(16), default="new_only", server_default="new_only")
     margin_mode: Mapped[str] = mapped_column(String(16), default="isolated")  # isolated / cross（★ G07）
     max_total_position_usdt: Mapped[float] = mapped_column(Float, default=10_000)
+    # ★ 保证金预算：本机器人累计最多占用的保证金（跨信号累计，用完不再开新仓）。
+    #   none=不额外限制（仍受账户级 90% 敞口约束）；fixed=固定 USDT；equity_pct=账户权益百分比。
+    margin_budget_mode: Mapped[str] = mapped_column(String(16), default="none", server_default="none")
+    margin_budget_value: Mapped[float | None] = mapped_column(Float, nullable=True)
     virtual_locked_usdt: Mapped[float] = mapped_column(Float, default=0)
     status: Mapped[str] = mapped_column(String(16), default="active")  # active / paused / stopped
     # ★ M6 T6.2 沙箱：模拟盘不触达真实交易所
@@ -60,12 +65,43 @@ class CopyOrder(Base):
     # ★ 失败原因文本（2026-08-20）：category 只是 11 值枚举，管理员要看具体原因——
     #   ExecResult.reason / 风控规则名 / sizer 校验消息原样落库（截断 255）
     fail_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # ★ 手续费：交易所实际值；fee_estimated=True 表示当时未取到、按 0.05% 估算，
+    #   由定时对账任务后续补差。
+    fee_usdt: Mapped[float] = mapped_column(Float, default=0, server_default="0")
+    fee_estimated: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # ★ 落库（下单尝试）时刻：executed_at 仅成交时写入，失败/待定订单此前无任何时间可展示
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
     )
     executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class BotPosition(TimestampMixin, Base):
+    """机器人级仓位账本（★ 同一交易所账户被多个机器人共享时，仓位归属的唯一真相）。
+
+    此前平仓直接读取「账户该 symbol 净持仓」并全量 reduce_only，多个机器人跟同一个
+    交易员/多个交易员开同一币种时会互相平掉对方仓位。现在每次成交都按
+    bot_id + symbol + side 累计，开平仓数量只来自本账本。
+    """
+
+    __tablename__ = "bot_positions"
+    __table_args__ = (
+        UniqueConstraint("bot_id", "symbol", "side", name="uq_bot_positions_bot_symbol_side"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    bot_id: Mapped[int] = mapped_column(ForeignKey("copy_bots.id"), index=True)
+    exchange: Mapped[str] = mapped_column(String(16))
+    symbol: Mapped[str] = mapped_column(String(32))
+    side: Mapped[str] = mapped_column(String(8))  # long / short
+    qty: Mapped[float] = mapped_column(Float, default=0.0)
+    entry_price: Mapped[float] = mapped_column(Float, default=0.0)
+    # ★ 本仓实际占用保证金：开仓按成交价/杠杆累计，平仓按数量比例释放。
+    #   不按平仓价重算，也不依赖配置杠杆，避免预算额度随价格或杠杆模式漂移。
+    margin_usdt: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    realized_pnl: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(8), default="open")  # open / closed
 
 
 class PositionSnapshot(TimestampMixin, Base):

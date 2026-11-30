@@ -591,12 +591,12 @@ export default function StrategyDetailPage() {
         <div className="panel" style={{ marginBottom: 16 }}>
           <div className="panel-hdr">
             <div className="panel-title">
-              <span className="sec-dot" />实时持仓
+              <span className="sec-dot" />带单员实时持仓
               <span className="badge badge-muted" style={{ fontSize: 10 }}>{detail.positions.length}</span>
             </div>
             <span className="panel-sub">
               {detail.positions_source === "live"
-                ? "实时持仓 · 与交易所同步"
+                ? "与交易所同步 · 非你的跟单仓位"
                 : detail.positions_source === "baseline"
                   ? "仓位分布（约 30 分钟更新）"
                   : "信号推算持仓"}

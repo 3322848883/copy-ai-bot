@@ -31,6 +31,104 @@ def test_compute_free_balance_accounts_leverage_and_realized_pnl() -> None:
     assert compute_free_balance(1_000.0, -1_500.0, []) == -500.0
 
 
+def test_ledger_releases_margin_at_entry_price() -> None:
+    """盈利平仓不得多释放预算：入场 100、平仓 120，锁定 10 → 释放 10。"""
+    async def scenario() -> None:
+        from api.services.botledger.service import BotLedgerService
+
+        engine, factory = await _make_factory()
+        async with factory() as db:
+            user, strategy = await _seed(db)
+            bot = CopyBot(
+                user_id=user.id, strategy_id=strategy.id, exchange="gate",
+                api_key_id=None, amount_mode="fixed", fixed_amount_usdt=100,
+                percent=None, leverage=10, margin_mode="isolated",
+                max_total_position_usdt=10_000, virtual_locked_usdt=0,
+                status="active", paper=True,
+            )
+            db.add(bot)
+            await db.flush()
+            ledger = BotLedgerService(db)
+            row = await ledger.apply_fill(
+                bot=bot, symbol="BTCUSDT", side="long", action="open",
+                filled_qty=1, fill_price=100, face=1, leverage=10,
+            )
+            assert bot.virtual_locked_usdt == 10
+            assert row is not None and row.margin_usdt == 10
+            await ledger.apply_fill(
+                bot=bot, symbol="BTCUSDT", side="long", action="close",
+                filled_qty=1, fill_price=120, face=1, leverage=10,
+            )
+            assert bot.virtual_locked_usdt == 0
+            assert row.margin_usdt == 0 and row.status == "closed"
+        await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_funding_allocator_splits_by_notional() -> None:
+    """资金费按同一合约下各机器人持仓名义价值占比分摊。"""
+    async def scenario() -> None:
+        from api.models.user import ApiKey
+        from api.services.botledger.service import BotLedgerService
+        from api.services.funding.service import FundingAllocator
+
+        engine, factory = await _make_factory()
+        async with factory() as db:
+            user, strategy = await _seed(db)
+            api = ApiKey(
+                user_id=user.id, exchange="gate", ciphertext="x",
+                nonce="n", tag="t", aad="a", status="active",
+            )
+            db.add(api)
+            await db.flush()
+            rows = []
+            for qty in (1.0, 3.0):
+                bot = CopyBot(
+                    user_id=user.id, strategy_id=strategy.id, exchange="gate",
+                    api_key_id=api.id, amount_mode="fixed", fixed_amount_usdt=100,
+                    percent=None, leverage=10, margin_mode="isolated",
+                    max_total_position_usdt=10_000, virtual_locked_usdt=0,
+                    status="active", paper=True,
+                )
+                db.add(bot)
+                await db.flush()
+                row = await BotLedgerService(db).apply_fill(
+                    bot=bot, symbol="BTCUSDT", side="long", action="open",
+                    filled_qty=qty, fill_price=100, face=1, leverage=10, fee_usdt=0,
+                )
+                rows.append(row)
+            result = await FundingAllocator(db).allocate(
+                api.id, "gate",
+                [{"type": "fund", "contract": "BTC_USDT", "change": -4.0, "time": 1}],
+            )
+            assert result == {"allocated": 2, "skipped": 0}
+            assert abs(rows[0].realized_pnl + 1.0) < 1e-9
+            assert abs(rows[1].realized_pnl + 3.0) < 1e-9
+        await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_funding_record_normalization_across_exchanges() -> None:
+    """各交易所资金费字段统一：Gate 秒级、其余毫秒级，最终都按毫秒比较。"""
+    from api.services.funding.service import _normalize_records
+
+    gate = _normalize_records(
+        "gate", [{"type": "fund", "contract": "BTC_USDT", "change": -1.0, "time": 1700000000.5}]
+    )
+    assert gate[0]["contract"] == "BTCUSDT"
+    assert gate[0]["time"] == 1700000000500
+
+    binance = _normalize_records(
+        "binance", [{"symbol": "BTCUSDT", "amount": -2.0, "time": 1700000000123}]
+    )
+    assert binance[0]["change"] == -2.0
+    assert binance[0]["time"] == 1700000000123
+
+    assert _normalize_records("okx", [{"symbol": "BTCUSDT", "amount": 1.0, "time": None}]) == []
+
+
 async def _make_factory():
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
     async with engine.begin() as conn:
@@ -218,6 +316,93 @@ def test_reset_paper_clears_positions_and_sets_balance() -> None:
             await db.commit()
             with pytest.raises(ValidationError):
                 await svc.reset_paper(user.id, live.id)
+        await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_fee_reconcile_updates_estimated_fee(monkeypatch) -> None:
+    """估算 0.5 → 实际 1.0 补扣 0.5；实际取不到则保留估算。"""
+    class FakeAdapter:
+        async def fetch_order_fee(
+            self, symbol, order_id, api_key, api_secret, passphrase=""
+        ):
+            return {"ord-a": 1.0, "ord-b": None}.get(str(order_id))
+
+    monkeypatch.setattr(
+        "api.exchange_clients.registry.get_adapter", lambda exchange: FakeAdapter()
+    )
+    monkeypatch.setattr("api.exchange_clients.registry.is_mock", lambda exchange: False)
+    monkeypatch.setattr(
+        "api.services.apikeyvault.service.decrypt_credentials",
+        lambda vault, row: ("k", "s", "p"),
+    )
+
+    async def scenario() -> None:
+        from api.models.bot import BotPosition
+        from api.models.user import ApiKey
+        from api.workers.tasks_fees import run_reconcile_fees
+
+        engine, factory = await _make_factory()
+        async with factory() as db:
+            user, strategy = await _seed(db)
+            api = ApiKey(
+                user_id=user.id, exchange="gate", ciphertext="x",
+                nonce="n", tag="t", aad="a", status="active",
+            )
+            db.add(api)
+            await db.flush()
+            bot = CopyBot(
+                user_id=user.id, strategy_id=strategy.id, exchange="gate",
+                api_key_id=api.id, amount_mode="fixed", fixed_amount_usdt=100,
+                percent=None, leverage=10, margin_mode="isolated",
+                max_total_position_usdt=10_000, virtual_locked_usdt=0,
+                status="active", paper=False,
+            )
+            db.add(bot)
+            await db.flush()
+            now = datetime.now(timezone.utc)
+            for idx, (order_id, fee) in enumerate((("ord-a", 0.5), ("ord-b", 0.5))):
+                signal = SourceSignal(
+                    exchange="gate", source_trader_id="t", symbol="BTCUSDT",
+                    side="long", leverage=10, qty=1, percent=None, action="open",
+                    source_mode="B", opened_at=now, received_at=now,
+                    dedupe_key=f"fee-{idx}", dropped=False,
+                )
+                db.add(signal)
+                await db.flush()
+                db.add(CopyOrder(
+                    bot_id=bot.id, signal_id=signal.id, action="open", qty=1,
+                    filled_qty=1, avg_price=100, exchange_order_id=order_id,
+                    leverage=10, required_margin_usdt=10, status="filled",
+                    fee_usdt=fee, fee_estimated=True, created_at=now,
+                ))
+            db.add(PositionSnapshot(
+                bot_id=bot.id, symbol="BTCUSDT", side="long", qty=10,
+                entry_price=100, mark_price=100, unrealized_pnl=0,
+                realized_pnl=-1.0, face_value=1, notional_usdt=1000, is_open=True,
+            ))
+            db.add(BotPosition(
+                bot_id=bot.id, exchange="gate", symbol="BTCUSDT", side="long",
+                qty=10, entry_price=100, margin_usdt=100,
+                realized_pnl=-1.0, status="open",
+            ))
+            await db.commit()
+
+        # 新 session 执行对账，避免与准备数据共用同一 SQLite 连接
+        result = await run_reconcile_fees(limit=10, factory=factory)
+        assert result == {"updated": 1, "failed": 0, "skipped": 1}
+
+        async with factory() as db:
+            orders = (await db.execute(select(CopyOrder).order_by(CopyOrder.id))).scalars().all()
+            order_a = next(o for o in orders if o.exchange_order_id == "ord-a")
+            order_b = next(o for o in orders if o.exchange_order_id == "ord-b")
+            assert order_a.fee_usdt == 1.0 and order_a.fee_estimated is False
+            assert order_b.fee_usdt == 0.5 and order_b.fee_estimated is True
+            snap = (await db.execute(select(PositionSnapshot))).scalars().one()
+            assert abs(snap.realized_pnl + 1.5) < 1e-9
+            pos = (await db.execute(select(BotPosition))).scalars().one()
+            assert abs(pos.realized_pnl + 1.5) < 1e-9
         await engine.dispose()
 
     asyncio.run(scenario())

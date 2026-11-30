@@ -424,13 +424,34 @@ class HtxAdapter(ExchangeAdapter):
                         ),
                         "amount": amount,
                         "asset": "USDT",
-                        "time": row.get("create_date") or row.get("created_at"),
+                        # HTX 财务记录时间字段是 ts；兼容旧的 create_date/created_at
+                        "time": row.get("ts") or row.get("create_date") or row.get("created_at"),
                     }
                 )
         except (TypeError, ValueError, AttributeError) as exc:
             logger.warning("htx fetch_funding_fees 解析异常，返回空列表: %s", exc)
             return []
         return out
+
+    async def fetch_order_fee(
+        self, symbol: str, order_id: str, api_key: str, api_secret: str,
+        passphrase: str = "",
+    ) -> float | None:
+        """成交明细汇总实际手续费（swap_order_detail.trades.trade_fee）。"""
+        if getattr(self, "mock", False):
+            return 0.0
+        data = await self._request(
+            "POST", "/linear-swap-api/v1/swap_order_detail",
+            params={"order_id": order_id},
+            api_key=api_key, api_secret=api_secret,
+        )
+        payload = data
+        if isinstance(data, dict) and isinstance(data.get("data"), dict):
+            payload = data["data"]
+        rows = payload.get("trades") if isinstance(payload, dict) else None
+        if not isinstance(rows, list) or not rows:
+            return None
+        return sum(abs(float(r.get("trade_fee") or 0)) for r in rows if isinstance(r, dict))
 
     async def fetch_contract_spec(self, symbol: str) -> dict[str, Any]:
         """★ G08 回退兜底；正常从 ContractSpec 表读取。"""

@@ -421,6 +421,35 @@ class BinanceAdapter(ExchangeAdapter):
             )
         return out
 
+    async def fetch_order_fee(
+        self, symbol: str, order_id: str, api_key: str, api_secret: str,
+        passphrase: str = "",
+    ) -> float | None:
+        """成交明细汇总实际手续费（/fapi/v1/userTrades.commission）。"""
+        if getattr(self, "mock", False):
+            return 0.0
+        data = await self._request(
+            "GET", "/fapi/v1/userTrades",
+            params={
+                "symbol": self._symbol(symbol),
+                "orderId": order_id,
+                "limit": 1000,
+            },
+            api_key=api_key, api_secret=api_secret,
+        )
+        rows = data if isinstance(data, list) else []
+        matched = [r for r in rows if str(r.get("orderId")) == str(order_id)]
+        if not matched:
+            return None
+        # 手续费以 USDT 计价；若全部用 BNB 抵扣则无法按 USDT 汇总，交给 0.05% 兜底
+        usdt_rows = [
+            r for r in matched
+            if str(r.get("commissionAsset") or "USDT").upper() in ("USDT", "BUSD", "FDUSD")
+        ]
+        if not usdt_rows:
+            return None
+        return sum(abs(float(r.get("commission") or 0)) for r in usdt_rows)
+
     async def fetch_contract_spec(self, symbol: str) -> dict[str, Any]:
         """覆盖 mock 规格：用真实 exchangeInfo（模拟盘数量/精度与实盘一致）。"""
         return await fetch_contract_spec_binance(symbol)

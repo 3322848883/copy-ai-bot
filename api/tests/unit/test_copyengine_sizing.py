@@ -7,6 +7,7 @@ from types import MethodType
 from types import SimpleNamespace
 
 from api.services.copyengine.service import CopyEngine
+from api.services.copyengine.sizer import Contract, PositionSizer, ValidationError
 from api.services.scraper.adapters.gate import GateScraper
 from api.workers.tasks_signal import _is_test_symbol
 
@@ -45,6 +46,43 @@ def test_leader_percent_clamped_to_unit_interval():
 def test_leader_percent_non_numeric_fallback():
     """leader 占比非数字 → 回退 bot.percent。"""
     assert CopyEngine._effective_percent(_bot(10.0), _sig("open", "bad")) == 10.0
+
+
+# ── 保证金预算 × 单笔开仓比例（两层百分比） ──
+def _sizer() -> PositionSizer:
+    # 面值 0.0001、价格 100000 → 每张 10 USDT 名义，方便验证
+    return PositionSizer(Contract("gate", "BTCUSDT", 0.0001, 1, 0))
+
+
+def test_percent_uses_bot_budget_as_base():
+    """有预算：单笔保证金 = 机器人预算 × 开仓比例（2000 × 20% = 400）。"""
+    intent = _sizer().compute(
+        amount_mode="percent", fixed_amount_usdt=None, percent=20,
+        account_free_usdt=10_000, leverage=10, price=100_000,
+        percent_base_usdt=2_000,
+    )
+    assert abs(intent.margin_usdt - 400) < 1e-6
+
+
+def test_percent_without_budget_uses_account_free():
+    """无预算：保持原行为，单笔 = 账户可用余额 × 比例（10000 × 20% = 2000）。"""
+    intent = _sizer().compute(
+        amount_mode="percent", fixed_amount_usdt=None, percent=20,
+        account_free_usdt=10_000, leverage=10, price=100_000,
+    )
+    assert abs(intent.margin_usdt - 2_000) < 1e-6
+
+
+def test_budget_insufficient_skips_instead_of_shrinking():
+    """剩余预算不足一单 → 直接跳过，不缩量开仓。"""
+    import pytest
+
+    with pytest.raises(ValidationError):
+        _sizer().compute(
+            amount_mode="percent", fixed_amount_usdt=None, percent=20,
+            account_free_usdt=10_000, leverage=10, price=100_000,
+            percent_base_usdt=2_000, max_margin_usdt=200,
+        )
 
 
 def test_fixed_amount_is_same_margin_for_open_and_add_orders():

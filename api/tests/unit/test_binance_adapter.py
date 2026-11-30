@@ -253,3 +253,25 @@ def test_build_profile_without_aum_does_not_fabricate_roi() -> None:
     p = build_profile_from_closed([_closed(10, 0, "1")], aum=0)
     assert p["roi_all"] == 0 and p["roi_30d"] == 0
     assert p["win_rate_all"] == 1.0 and p["trading_days"] == 1
+
+
+def test_position_rows_short_pnl_is_negative_when_price_rises() -> None:
+    """空单浮亏必须为负：标记价高于开仓价时不能显示成正收益。"""
+    from api.workers.binance_signal import _position_rows
+
+    book = {
+        "SKHYNIX_USDT": DerivedBookPosition(
+            side="short", size=1203.59, avg_price=901.5072084971808, last_trade_at=0
+        )
+    }
+    rows = _position_rows(book, {"SKHYNIX_USDT": 923.95})
+    assert rows[0]["side"] == "short"
+    assert abs(rows[0]["unrealized_pnl"] - (-27011.9198)) < 1e-3
+
+
+def test_position_rows_long_pnl_stays_positive() -> None:
+    from api.workers.binance_signal import _position_rows
+
+    book = {"BTC_USDT": DerivedBookPosition(side="long", size=2, avg_price=100, last_trade_at=0)}
+    rows = _position_rows(book, {"BTC_USDT": 110})
+    assert rows[0]["unrealized_pnl"] == 20.0

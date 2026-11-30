@@ -497,6 +497,24 @@ class BybitAdapter(ExchangeAdapter):
             )
         return out
 
+    async def fetch_order_fee(
+        self, symbol: str, order_id: str, api_key: str, api_secret: str,
+        passphrase: str = "",
+    ) -> float | None:
+        """成交明细汇总实际手续费（/v5/execution/list.execFee）。"""
+        if getattr(self, "mock", False):
+            return 0.0
+        data = await self._request(
+            "GET", "/v5/execution/list",
+            params={"category": "linear", "orderId": order_id, "limit": 100},
+            api_key=api_key, api_secret=api_secret,
+        )
+        rows = (data or {}).get("list") if isinstance(data, dict) else None
+        matched = [r for r in (rows or []) if str(r.get("orderId")) == str(order_id)]
+        if not matched:
+            return None
+        return sum(abs(float(r.get("execFee") or 0)) for r in matched)
+
     async def fetch_contract_spec(self, symbol: str) -> dict[str, Any]:
         """★ G08 回退兜底；正常从 ContractSpec 表读取。"""
         spec = await fetch_symbol_spec(symbol)

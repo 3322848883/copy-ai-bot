@@ -62,17 +62,16 @@ class PaperBroker:
         ]
         return compute_free_balance(start, realized, locked)
 
-    async def get_position(self, bot_id: int, symbol: str) -> dict | None:
+    async def get_position(self, bot_id: int, symbol: str, side: str | None = None) -> dict | None:
         """从 PositionSnapshot 读取虚拟持仓（对齐 adapter.get_position 输出）。"""
-        row = (
-            await self.db.execute(
-                select(PositionSnapshot).where(
-                    PositionSnapshot.bot_id == bot_id,
-                    PositionSnapshot.symbol == symbol,
-                    PositionSnapshot.is_open == True,  # noqa: E712
-                )
-            )
-        ).scalars().first()
+        stmt = select(PositionSnapshot).where(
+            PositionSnapshot.bot_id == bot_id,
+            PositionSnapshot.symbol == symbol,
+            PositionSnapshot.is_open == True,  # noqa: E712
+        )
+        if side:
+            stmt = stmt.where(PositionSnapshot.side == side)
+        row = (await self.db.execute(stmt)).scalars().first()
         if row is None:
             return None
         return {

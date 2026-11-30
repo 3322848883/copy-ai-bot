@@ -35,7 +35,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml exec api \
 - Celery beat 应包含 `order.reconcile_uncertain`，不应再周期执行 `signal.poll_live`。
 - Gate API Key 必须开启永续合约读写权限、关闭提现权限，并配置服务器 IP 白名单。
 - 后台订单只有在 `filled_qty > 0` 时才能显示真实成交；同时应有真实均价和交易所订单号。
-- 固定金额表示每笔保证金；名义仓位约等于保证金乘杠杆。
+- 固定名义价值表示每笔目标名义仓位；所需保证金 = 名义 ÷ 杠杆。
 - 比例模式先计算保证金比例，再乘杠杆换算名义仓位。
 
 ## 回滚注意

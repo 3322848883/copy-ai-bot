@@ -50,6 +50,10 @@ class OrderIntent:
     identity_type: str = "normal"
     bot_virtual_locked: float = 0.0
     bot_max_total_position: float = 10_000.0
+    # ★ 账户级敞口（同一 API Key 多机器人共享账户）：账户总权益与已占用保证金
+    account_equity: float = 0.0
+    account_open_margin: float = 0.0
+    account_margin_ratio: float = 0.9
     global_concurrent_now: int = 0
     today_realized_pnl: float = 0.0
     daily_loss_limit: float = -1_000.0
@@ -62,7 +66,7 @@ class RiskEngine:
     """5 条风控规则，短路评估（第一条命中即终止）：
 
     1. whitelist     策略是否允许跟单
-    2. position_limit 单机器人名义上限（virtual_locked + margin ≤ max）
+    2. position_limit 单机器人累计保证金占用上限
     3. concurrency   全局并发订单节流
     4. daily_loss    当日已实现亏损上限
     5. emergency_stop 全局紧急制动
@@ -128,14 +132,32 @@ class RiskEngine:
         if not intent.strategy_whitelisted:
             return _decide(RiskDecision.REJECTED, rule="whitelist", reason="strategy not whitelisted")
 
-        # 2. 机器人名义上限（后台「风控中心」notional_limit 全局封顶，二者取小）
+        # 2. 机器人累计保证金占用上限（后台「风控中心」cap 全局封顶，二者取小）
+        #    ★ 这里比较的是保证金，不是名义价值；名义上限由保证金预算 × 杠杆自然决定。
         global_cap = settings_svc.risk_rule_float("notional_limit", 10_000.0)
         eff_cap = min(intent.bot_max_total_position, global_cap)
-        if intent.bot_virtual_locked + intent.margin_usdt > eff_cap:
+        if intent.bot_virtual_locked + intent.margin_usdt > eff_cap + 1e-9:
             return _decide(
                 RiskDecision.REJECTED, rule="position_limit",
-                reason=f"bot cap: locked {intent.bot_virtual_locked:.2f} + margin {intent.margin_usdt:.2f} > max {eff_cap:.2f}",
+                reason=(
+                    f"bot margin cap: locked {intent.bot_virtual_locked:.2f} + "
+                    f"margin {intent.margin_usdt:.2f} > max {eff_cap:.2f}"
+                ),
             )
+
+        # ★ 2.5 账户级保证金敞口：同一交易所账户被多个机器人共享时，
+        #   单 bot 上限无法阻止「每个 bot 都按账户余额全额开仓」导致保证金超支。
+        #   账户权益 = free + locked；已占用 + 本次 ≤ 权益 × account_margin_ratio（默认 90%）。
+        if intent.action in ("open", "add") and intent.account_equity > 0:
+            account_cap = intent.account_equity * intent.account_margin_ratio
+            if intent.account_open_margin + intent.margin_usdt > account_cap:
+                return _decide(
+                    RiskDecision.REJECTED, rule="account_exposure",
+                    reason=(
+                        f"account margin: used {intent.account_open_margin:.2f} + "
+                        f"new {intent.margin_usdt:.2f} > cap {account_cap:.2f}"
+                    ),
+                )
 
         # 3. 全局并发节流
         max_concurrent = self.settings.risk_max_concurrent if hasattr(self.settings, "risk_max_concurrent") else 50

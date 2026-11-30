@@ -33,7 +33,7 @@ class GateAdapter(ExchangeAdapter):
 
     def __init__(self) -> None:
         self.settings = get_settings()
-        self.mock = self.settings.app_env == "dev"
+        self.mock = self.settings.app_env == "dev" and not self.settings.live_trading
         self._base = "https://api.gateio.ws/api/v4"
 
     # ── 连接与权限 ──
@@ -44,14 +44,20 @@ class GateAdapter(ExchangeAdapter):
         return await self._signed_get("/futures/usdt/accounts", api_key, api_secret) is not None
 
     async def fetch_balance(self, api_key: str, api_secret: str, passphrase: str = "") -> list[BalanceItem]:
-        if self.mock:
-            return [BalanceItem(asset="USDT", free=1000.0, locked=0.0)]
+        # ★ 余额是只读查询：即使 dev 下下单走 mock，也优先查真实账户
+        #   （否则绑定真实 Key 后首页/账户页只能看到假 1000 USDT）。
         data = await self._signed_get("/futures/usdt/accounts", api_key, api_secret)
-        if data is None:
-            # 查询失败不能伪装成 0 余额，否则真实网络/鉴权故障会被误报为余额不足，
-            # 且运维无法判断订单是否真正到达交易所。
-            raise RuntimeError("Gate 期货余额查询失败，请检查 API 权限、IP 白名单和网络")
-        return [BalanceItem(asset="USDT", free=float(data.get("available", 0)), locked=float(data.get("unrealised_pnl", 0)))]
+        if isinstance(data, dict):
+            # 总权益用 total（含已用保证金/bonus），而非 available + unrealised_pnl；
+            # locked 取 total - available，保证 free + locked == 账户总权益。
+            total = float(data.get("total") or 0)
+            free = float(data.get("available") or 0)
+            return [BalanceItem(asset="USDT", free=free, locked=max(0.0, total - free))]
+        if self.mock:
+            # dev 且查询失败（如 e2e 假 Key / 无外网）：保留 mock 兜底，避免阻断本地流程
+            return [BalanceItem(asset="USDT", free=1000.0, locked=0.0)]
+        # 生产：查询失败不能伪装成 0 余额，否则网络/鉴权故障会被误报为余额不足
+        raise RuntimeError("Gate 期货余额查询失败，请检查 API 权限、IP 白名单和网络")
 
     async def check_permissions(self, api_key: str, api_secret: str, passphrase: str = "") -> dict[str, bool]:
         if self.mock:
@@ -165,6 +171,43 @@ class GateAdapter(ExchangeAdapter):
             payload["text"] = client_order_id[:28]
         data = await self._signed_post("/futures/usdt/orders", api_key, api_secret, payload)
         return self._parse_order_result(data)
+
+    async def fetch_funding_income(
+        self, api_key: str, api_secret: str, from_ts: int
+    ) -> list[dict[str, Any]]:
+        """拉取资金费流水（account_book type=fund），用于按持仓占比分摊。"""
+        if self.mock:
+            return []
+        data = await self._signed_get(
+            "/futures/usdt/account_book", api_key, api_secret,
+            f"type=fund&from={int(from_ts)}&limit=1000",
+        )
+        if not isinstance(data, list):
+            return []
+        return [r for r in data if isinstance(r, dict) and r.get("type") == "fund"]
+
+    async def fetch_order_fee(
+        self, symbol: str, order_id: str, api_key: str, api_secret: str,
+        passphrase: str = "",
+    ) -> float | None:
+        """汇总某笔订单的实际手续费（Gate 订单详情不含 fee，只有成交记录有）。
+
+        返回 None 表示近期成交里找不到该订单（可能已超出 100 条窗口），
+        由账本按 0.05% 兜底，而不是错误地记 0。
+        """
+        if self.mock:
+            return 0.0
+        contract = self._gate_symbol(symbol)
+        data = await self._signed_get(
+            "/futures/usdt/my_trades", api_key, api_secret,
+            f"contract={contract}&limit=100",
+        )
+        if not isinstance(data, list):
+            return None
+        matched = [t for t in data if str(t.get("order_id")) == str(order_id)]
+        if not matched:
+            return None
+        return sum(abs(float(t.get("fee") or 0)) for t in matched)
 
     async def fetch_order(
         self,

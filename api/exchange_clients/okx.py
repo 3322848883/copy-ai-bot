@@ -376,7 +376,8 @@ class OkxAdapter(ExchangeAdapter):
             if not isinstance(row, dict):
                 continue
             try:
-                amount = float(row.get("bal") or 0)
+                # ★ 资金费金额取 balChg（本次余额变动）；bal 是变动后的余额，不能当金额
+                amount = float(row.get("balChg") or 0)
             except (TypeError, ValueError):
                 continue
             inst_id = str(row.get("instId") or "")
@@ -389,6 +390,29 @@ class OkxAdapter(ExchangeAdapter):
                 }
             )
         return out
+
+    async def fetch_order_fee(
+        self, symbol: str, order_id: str, api_key: str, api_secret: str,
+        passphrase: str = "",
+    ) -> float | None:
+        """成交明细汇总实际手续费（/api/v5/trade/fills.fee）。"""
+        if getattr(self, "mock", False):
+            return 0.0
+        data = await self._request(
+            "GET", "/api/v5/trade/fills",
+            params={"instType": "SWAP", "ordId": order_id, "limit": "100"},
+            api_key=api_key, api_secret=api_secret, passphrase=passphrase,
+        )
+        rows = data if isinstance(data, list) else []
+        matched = [r for r in rows if str(r.get("ordId")) == str(order_id)]
+        if not matched:
+            return None
+        usdt_rows = [
+            r for r in matched if str(r.get("feeCcy") or "USDT").upper() == "USDT"
+        ]
+        if not usdt_rows:
+            return None
+        return sum(abs(float(r.get("fee") or 0)) for r in usdt_rows)
 
     async def fetch_contract_spec(self, symbol: str) -> dict[str, Any]:
         return await fetch_contract_spec_okx(symbol)

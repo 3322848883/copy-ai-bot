@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     # ★ P1 安全默认：缺省按 prod 跑（fail-fast 生效）。忘配 APP_ENV 时宁可启动失败，
     #   不可静默落入 dev——dev 下 mock 链客户端/固定验证码/Gate 假成交等测试后门全部生效
     app_env: str = "prod"  # dev / test / prod
+    # ★ 实盘开关：dev 环境默认 Gate 走 mock；置 1 后 Gate 真实下单。
+    #   与 APP_ENV=prod 解耦，避免本地为了实盘去改数据库密码/SMTP/HTTPS。
+    live_trading: bool = False
     debug: bool = True
     api_prefix: str = "/v1"
     admin_prefix: str = "/admin/v1"

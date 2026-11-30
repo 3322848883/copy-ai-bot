@@ -46,6 +46,11 @@ type Dashboard = {
     running_bots: number;
     total_bots: number;
     total_pnl_usdt: number;
+    total_profit_usdt: number;
+    profit_rate_pct: number | null;
+    total_assets_usdt: number | null;
+    today_profit_usdt: number;
+    today_profit_rate_pct: number | null;
     subscription: { active: boolean; plan_id?: string; expires_at?: string; days_left?: number };
   };
   onboarding: { has_api: boolean; has_bot: boolean; step: number };
@@ -102,7 +107,7 @@ export default function Home() {
     if (previewLoaded.current) return;
     previewLoaded.current = true;
     try {
-      const r = await apiFetch<{ items: PreviewStrategy[] }>("/v1/strategies?sort=followers&page=1&size=6");
+      const r = await apiFetch<{ items: PreviewStrategy[] }>("/v1/strategies?sort=followers&page=1&size=100");
       setPreview(r.items);
     } catch {
       previewLoaded.current = false; // 失败允许下次重试
@@ -144,13 +149,21 @@ export default function Home() {
     setData((d) => {
       if (!d) return d;
       const byId = new Map(payload.bots!.map((b) => [b.bot_id, b.unrealized_pnl_usdt]));
+      const bots = d.bots.map((b) => (byId.has(b.id) ? { ...b, pnl: { ...b.pnl, unrealized_pnl_usdt: byId.get(b.id)! } } : b));
+      // 累计跟单收益随浮动实时变化（口径与后端一致：仅实盘 = 已实现 + 浮动）
+      const liveProfit = bots
+        .filter((b) => !b.paper)
+        .reduce((acc, b) => acc + b.pnl.realized_pnl_usdt + b.pnl.unrealized_pnl_usdt, 0);
+      const assets = d.metrics.total_assets_usdt;
       return {
         ...d,
         metrics: {
           ...d.metrics,
           total_pnl_usdt: payload.total_unrealized_pnl_usdt ?? d.metrics.total_pnl_usdt,
+          total_profit_usdt: Math.round(liveProfit * 100) / 100,
+          profit_rate_pct: assets && assets > 0 ? Math.round((liveProfit / assets) * 10000) / 100 : null,
         },
-        bots: d.bots.map((b) => (byId.has(b.id) ? { ...b, pnl: { ...b.pnl, unrealized_pnl_usdt: byId.get(b.id)! } } : b)),
+        bots,
       };
     });
   });
@@ -211,6 +224,11 @@ export default function Home() {
     </div>
   );
 
+  // 访客页策略池参考收益（公开策略的真实历史表现，非平台收益承诺）
+  const roiSample = preview.filter((s) => s.roi_source !== "none");
+  const avgRoi30 = roiSample.length ? roiSample.reduce((acc, s) => acc + s.roi_30d, 0) / roiSample.length : null;
+  const totalFollowers = preview.reduce((acc, s) => acc + s.followers, 0);
+
   // ★ 访客预览（未登录不跳登录页）：只展示平台能力与公开策略，不展示任何个人数据
   const visitor = (
     <>
@@ -253,14 +271,17 @@ export default function Home() {
           <div className="home-strip-s"><span>Gate · Binance · OKX · Bybit · Bitget · HTX</span></div>
         </div>
         <div className="home-strip-cell">
-          <div className="home-strip-l"><span>信号源扫描</span></div>
-          <div className="home-strip-v">7×24</div>
-          <div className="home-strip-s"><span>全市场公开仓位与成交</span></div>
+          <div className="home-strip-l"><span>策略池 30D 均收益</span></div>
+          <div className="home-strip-v" style={{ color: avgRoi30 === null ? "var(--muted)" : avgRoi30 >= 0 ? "var(--success)" : "var(--danger)" }}>
+            {avgRoi30 === null ? "—" : `${avgRoi30 >= 0 ? "+" : ""}${avgRoi30.toFixed(1)}`}
+            {avgRoi30 !== null && <em>%</em>}
+          </div>
+          <div className="home-strip-s"><span>公开策略历史均值 · 非收益承诺</span></div>
         </div>
         <div className="home-strip-cell">
-          <div className="home-strip-l"><span>信号执行</span></div>
-          <div className="home-strip-v">秒级</div>
-          <div className="home-strip-s"><span>限价 IOC + 滑点保护</span></div>
+          <div className="home-strip-l"><span>累计跟单人次</span></div>
+          <div className="home-strip-v">{totalFollowers.toLocaleString("en-US")}<em>人次</em></div>
+          <div className="home-strip-s"><span>策略广场公开数据</span></div>
         </div>
         <div className="home-strip-cell">
           <div className="home-strip-l"><span>资金归属</span></div>
@@ -271,14 +292,19 @@ export default function Home() {
 
       {/* 精选策略：公开数据预览 */}
       <div className="sec-head">
-        <h2>精选策略</h2>
+        <h2>
+          精选策略
+          <span style={{ marginLeft: 8, fontSize: 9, color: "var(--tertiary)", letterSpacing: "0.04em", textTransform: "none", fontWeight: 400 }}>
+            历史表现 · 非收益承诺
+          </span>
+        </h2>
         <Link href="/strategies">查看全部 →</Link>
       </div>
       {preview.length === 0 ? (
         <div className="empty-state" style={{ minHeight: 140, marginBottom: 26 }}>策略数据同步中…</div>
       ) : (
         <div className="strat-grid" style={{ marginBottom: 26 }}>
-          {preview.map((s) => {
+          {preview.slice(0, 6).map((s) => {
             const hasRoi = s.roi_source !== "none";
             const roi = (v: number) => (hasRoi ? `${v >= 0 ? "+" : ""}${v.toFixed(1)}%` : "—");
             return (
@@ -405,6 +431,50 @@ export default function Home() {
                     <div style={{ fontSize: 8.5, color: "var(--tertiary)", textTransform: "uppercase", letterSpacing: "0.16em", fontFamily: "var(--font-geist-mono)" }}>信号执行</div>
                     <div style={{ fontSize: 22, fontWeight: 500, fontFamily: "var(--font-geist-mono)", letterSpacing: "-0.03em", marginTop: 4 }}>秒级</div>
                   </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 跟单收益：累计 + 今日（仅实盘；多账户按机器人求和，不相乘不重复） */}
+            <div className="home-strip" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
+              <div className="home-strip-cell">
+                <div className="home-strip-l"><span>累计跟单收益</span></div>
+                <div className="home-strip-v" style={{ color: data.metrics.total_profit_usdt >= 0 ? "var(--success)" : "var(--danger)" }}>
+                  {data.metrics.total_profit_usdt >= 0 ? "+" : ""}{fmt(data.metrics.total_profit_usdt)}
+                  <em>USDT</em>
+                </div>
+                <div className="home-strip-s">
+                  {data.metrics.profit_rate_pct !== null ? (
+                    <>
+                      <span style={{ color: data.metrics.profit_rate_pct >= 0 ? "var(--success)" : "var(--danger)" }}>
+                        收益率 {data.metrics.profit_rate_pct >= 0 ? "+" : ""}{data.metrics.profit_rate_pct.toFixed(2)}%
+                      </span>
+                      {data.metrics.total_assets_usdt !== null && (
+                        <span>· 总资产 {fmt(data.metrics.total_assets_usdt)} USDT</span>
+                      )}
+                    </>
+                  ) : (
+                    <span>已实现 + 当前浮动</span>
+                  )}
+                </div>
+              </div>
+              <div className="home-strip-cell">
+                <div className="home-strip-l"><span>今日收益</span></div>
+                <div className="home-strip-v" style={{ color: data.metrics.today_profit_usdt >= 0 ? "var(--success)" : "var(--danger)" }}>
+                  {data.metrics.today_profit_usdt >= 0 ? "+" : ""}{fmt(data.metrics.today_profit_usdt)}
+                  <em>USDT</em>
+                </div>
+                <div className="home-strip-s">
+                  {data.metrics.today_profit_rate_pct !== null ? (
+                    <>
+                      <span style={{ color: data.metrics.today_profit_rate_pct >= 0 ? "var(--success)" : "var(--danger)" }}>
+                        今日收益率 {data.metrics.today_profit_rate_pct >= 0 ? "+" : ""}{data.metrics.today_profit_rate_pct.toFixed(2)}%
+                      </span>
+                      <span>· 北京时间</span>
+                    </>
+                  ) : (
+                    <span>今日已实现 · 北京时间</span>
+                  )}
                 </div>
               </div>
             </div>

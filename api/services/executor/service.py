@@ -24,6 +24,8 @@ class ExecResult:
     order_id: str | None = None
     filled_qty: float = 0.0
     avg_price: float = 0.0
+    # ★ 交易所实际手续费；None 表示取不到，由账本按名义额 0.05% 兜底
+    fee_usdt: float | None = None
     latency_ms: int = 0
 
 
@@ -102,11 +104,23 @@ class OrderRouter:
 
         latency = int((datetime.now(timezone.utc) - start).total_seconds() * 1000)
         if result.status == "filled":
+            # ★ Gate 订单详情不含手续费，需按成交记录汇总；失败/不支持时留 None，
+            #   由账本按 0.05% 兜底，绝不让盈亏统计因费用接口异常而中断。
+            fee_usdt: float | None = None
+            try:
+                fee_getter = getattr(adapter, "fetch_order_fee", None)
+                if fee_getter is not None and result.order_id:
+                    fee_usdt = await fee_getter(
+                        symbol, str(result.order_id), api_key, api_secret, passphrase
+                    )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("fetch_order_fee failed order=%s: %s", result.order_id, exc)
             return ExecResult(
                 True,
                 order_id=result.order_id,
                 filled_qty=result.filled_qty,
                 avg_price=result.avg_price,
+                fee_usdt=fee_usdt,
                 latency_ms=latency,
             )
         # ★ 拒绝原因带交易所原始报错（raw.label/message）——只有状态码的话

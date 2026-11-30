@@ -64,6 +64,8 @@ def _position_rows(book: dict[str, DerivedBookPosition], prices: dict[str, float
         # 推导簿键已是统一符号（NVDA_USDT），行情接口需原始符号（NVDAUSDT）
         mark = prices.get(raw_symbol) or prices.get(raw_symbol.replace("_", "")) or p.avg_price or 0.0
         notional = float(p.size or 0) * float(mark or 0)
+        # ★ 空单盈亏方向相反：(标记价 - 开仓价) × 数量 × -1，否则浮亏会被显示成正收益
+        pnl_sign = -1.0 if str(p.side).lower() == "short" else 1.0
         rows.append(
             {
                 "symbol": binance_symbol_to_unified(raw_symbol),
@@ -71,7 +73,7 @@ def _position_rows(book: dict[str, DerivedBookPosition], prices: dict[str, float
                 "qty": p.size,
                 "entry_price": p.avg_price,
                 "mark_price": mark,
-                "unrealized_pnl": round((mark - p.avg_price) * p.size, 4) if p.avg_price else 0.0,
+                "unrealized_pnl": round((mark - p.avg_price) * p.size * pnl_sign, 4) if p.avg_price else 0.0,
                 "notional_usdt": round(notional, 4),
                 "leverage": None,
                 "margin_usdt": None,

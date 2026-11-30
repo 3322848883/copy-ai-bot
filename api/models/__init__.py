@@ -7,7 +7,7 @@ from api.models.exchange import (
     ExchangeInviteCode,
 )
 from api.models.signal import SourceSignal, Trader, Strategy, TraderProfile, StrategyReview
-from api.models.bot import CopyBot, CopyOrder, PositionSnapshot
+from api.models.bot import BotPosition, CopyBot, CopyOrder, PositionSnapshot
 from api.models.billing import (
     Subscription,
     PaymentOrder,
@@ -37,6 +37,7 @@ __all__ = [
     "StrategyReview",
     "CopyBot",
     "CopyOrder",
+    "BotPosition",
     "PositionSnapshot",
     "Subscription",
     "PaymentOrder",

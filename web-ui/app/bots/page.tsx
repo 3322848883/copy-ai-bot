@@ -20,6 +20,8 @@ type Bot = {
   sync_on_join?: string;
   margin_mode: string;
   max_total_position_usdt: number;
+  margin_budget_mode?: string;
+  margin_budget_value?: number | null;
   virtual_locked_usdt: number;
   status: string;
   paper: boolean;
@@ -74,6 +76,8 @@ export default function MyBotsPage() {
     leverage_mode: "fixed" as "fixed" | "follow" | "max",
     margin_mode: "isolated",
     max_total_position_usdt: 10000,
+    margin_budget_mode: "none" as "none" | "fixed" | "equity_pct",
+    margin_budget_value: 1000,
   });
   const [cfgMsg, setCfgMsg] = useState("");
   // ★ P1：资金费 / 评分 / 立即同步
@@ -161,6 +165,8 @@ export default function MyBotsPage() {
       leverage_mode: (bot.leverage_mode === "follow" || bot.leverage_mode === "max" ? bot.leverage_mode : "fixed") as "fixed" | "follow" | "max",
       margin_mode: bot.margin_mode,
       max_total_position_usdt: bot.max_total_position_usdt,
+      margin_budget_mode: (bot.margin_budget_mode === "fixed" || bot.margin_budget_mode === "equity_pct" ? bot.margin_budget_mode : "none") as "none" | "fixed" | "equity_pct",
+      margin_budget_value: bot.margin_budget_value ?? 1000,
     });
     setCfgMsg("");
     setConfigTarget(bot);
@@ -182,6 +188,8 @@ export default function MyBotsPage() {
             leverage_mode: cfgForm.leverage_mode,
             margin_mode: cfgForm.margin_mode,
             max_total_position_usdt: cfgForm.max_total_position_usdt,
+            margin_budget_mode: cfgForm.margin_budget_mode,
+            margin_budget_value: cfgForm.margin_budget_mode === "none" ? null : cfgForm.margin_budget_value,
           }),
         },
         tokenStore.access
@@ -486,13 +494,23 @@ export default function MyBotsPage() {
                           <b>{bot.margin_mode === "isolated" ? "逐仓" : "全仓"}</b>
                         </div>
                         <div>
-                          <span>Ratio · 跟单比例</span>
+                          <span>Ratio · 单笔比例</span>
                           <b>
                             {bot.amount_mode === "fixed"
-                              ? `${fmtNum(bot.fixed_amount_usdt ?? 0)} USDT`
+                              ? `${fmtNum(bot.fixed_amount_usdt ?? 0)} USDT 名义/笔`
                               : bot.amount_mode === "position_ratio"
                                 ? "按仓位比例"
                                 : `${bot.percent ?? 0}%`}
+                          </b>
+                        </div>
+                        <div>
+                          <span>Budget · 保证金预算</span>
+                          <b>
+                            {bot.margin_budget_mode === "fixed"
+                              ? `${fmtNum(bot.margin_budget_value ?? 0)} USDT`
+                              : bot.margin_budget_mode === "equity_pct"
+                                ? `${bot.margin_budget_value ?? 0}% 权益`
+                                : "不限制"}
                           </b>
                         </div>
                         <div>
@@ -734,16 +752,16 @@ export default function MyBotsPage() {
                 </select>
               </div>
               <div>
-                <label className="label">跟单比例方式</label>
+                <label className="label">单笔开仓方式</label>
                 <select className="input" value={cfgForm.amount_mode} onChange={(e) => setCfgForm({ ...cfgForm, amount_mode: e.target.value as "fixed" | "percent" | "position_ratio" })}>
                   <option value="percent">按比例</option>
                   <option value="position_ratio">按仓位比例（跟随带单员）</option>
-                  <option value="fixed">固定金额</option>
+                  <option value="fixed">固定名义价值</option>
                 </select>
               </div>
             </div>
             <div>
-              <label className="label">{cfgForm.amount_mode === "fixed" ? "固定金额（USDT）" : cfgForm.amount_mode === "position_ratio" ? "兜底比例（%，信号无占比时）" : "跟单比例（%）"}</label>
+              <label className="label">{cfgForm.amount_mode === "fixed" ? "每笔名义价值（USDT）" : cfgForm.amount_mode === "position_ratio" ? "兜底比例（%，信号无占比时）" : "单笔比例（%）"}</label>
               {cfgForm.amount_mode === "fixed" ? (
                 <input className="input" type="number" min={1} value={cfgForm.fixed_amount_usdt} onChange={(e) => setCfgForm({ ...cfgForm, fixed_amount_usdt: Number(e.target.value) })} />
               ) : (
@@ -751,12 +769,28 @@ export default function MyBotsPage() {
               )}
             </div>
             <div>
-              <label className="label">单笔最大名义价值（USDT）</label>
+              <label className="label">单机器人最大保证金占用（USDT）</label>
               <input className="input" type="number" min={1} value={cfgForm.max_total_position_usdt} onChange={(e) => setCfgForm({ ...cfgForm, max_total_position_usdt: Number(e.target.value) })} />
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div>
+                <label className="label">保证金预算（累计上限）</label>
+                <select className="input" value={cfgForm.margin_budget_mode} onChange={(e) => setCfgForm({ ...cfgForm, margin_budget_mode: e.target.value as "none" | "fixed" | "equity_pct" })}>
+                  <option value="none">不额外限制</option>
+                  <option value="fixed">固定金额</option>
+                  <option value="equity_pct">账户权益百分比</option>
+                </select>
+              </div>
+              {cfgForm.margin_budget_mode !== "none" && (
+                <div>
+                  <label className="label">{cfgForm.margin_budget_mode === "fixed" ? "预算金额（USDT）" : "占账户总权益（%）"}</label>
+                  <input className="input" type="number" min={1} max={cfgForm.margin_budget_mode === "equity_pct" ? 100 : undefined} value={cfgForm.margin_budget_value} onChange={(e) => setCfgForm({ ...cfgForm, margin_budget_value: Number(e.target.value) })} />
+                </div>
+              )}
             </div>
             <div style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: 12, borderRadius: 0, background: "rgba(232,180,90,0.08)", border: "1px solid rgba(232,180,90,0.3)", fontSize: 12, color: "var(--warning)" }}>
               <span>⚠</span>
-              <span>修改杠杆/保证金模式将同步至交易所，已有持仓不追溯</span>
+              <span>修改杠杆/保证金模式将同步至交易所，已有持仓不追溯。单笔比例以机器人预算为基数（未设预算时为账户可用余额）；固定金额为每笔名义价值，保证金 = 名义 ÷ 杠杆，累计不超过预算，剩余不足一笔时跳过。</span>
             </div>
             {cfgMsg && <div style={{ color: "var(--danger)", fontSize: 13 }}>{cfgMsg}</div>}
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 6 }}>

@@ -35,6 +35,7 @@ services:
     command: sh -c "alembic upgrade head && uvicorn api.main:app --host 0.0.0.0 --port 8000"
     environment:
       APP_ENV: ${APP_ENV:-prod}
+      LIVE_TRADING: ${LIVE_TRADING:-0}
       DEBUG: "false"
       # ★ 生产密钥 fail-fast：缺失即启动失败（配合 config 校验）
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
@@ -91,6 +92,7 @@ services:
     init: true
     environment:
       APP_ENV: ${APP_ENV:-prod}
+      LIVE_TRADING: ${LIVE_TRADING:-0}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       VAULT_KEY_HEX: ${VAULT_KEY_HEX:?VAULT_KEY_HEX must be set}
       DATABASE_URL: postgresql+asyncpg://signal:signal@db:5432/signal_saas
@@ -170,6 +172,7 @@ services:
     init: true
     environment:
       APP_ENV: ${APP_ENV:-prod}
+      LIVE_TRADING: ${LIVE_TRADING:-0}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       VAULT_KEY_HEX: ${VAULT_KEY_HEX:?VAULT_KEY_HEX must be set}
       DATABASE_URL: postgresql+asyncpg://signal:signal@db:5432/signal_saas
@@ -244,6 +247,7 @@ services:
       disable: true
     environment:
       APP_ENV: ${APP_ENV:-prod}
+      LIVE_TRADING: ${LIVE_TRADING:-0}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       VAULT_KEY_HEX: ${VAULT_KEY_HEX:?VAULT_KEY_HEX must be set}
       DATABASE_URL: postgresql+asyncpg://signal:signal@db:5432/signal_saas

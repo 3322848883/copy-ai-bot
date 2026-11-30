@@ -41,6 +41,8 @@ class PositionSizer:
         account_free_usdt: float,
         leverage: int,
         price: float | None,       # ★ 当前价（USDT 本位名义价值换算必需）
+        max_margin_usdt: float | None = None,  # ★ 机器人剩余保证金预算（累计上限）
+        percent_base_usdt: float | None = None,  # ★ 百分比基数（机器人预算；缺省用账户可用余额）
     ) -> SizeIntent:
         """计算下单数量与保证金。
 
@@ -50,10 +52,11 @@ class PositionSizer:
         此前按 qty = target/face 计算，BTC 放大约 1/price 倍（实测 7.7 万倍）、
         GUA 缩小 price 倍——真实/模拟盘下单量全部失真。
 
-        Step1 所有金额配置都表示保证金：
-              固定模式 target_margin = fixed_amount_usdt
-              比例模式 target_margin = percent × free
-              target_notional_usdt = target_margin × leverage
+        Step1 fixed 模式 fixed_amount_usdt = 本单名义价值（USDT）
+              target_notional = fixed_amount_usdt
+              target_margin = target_notional / leverage
+              比例模式 target_margin = percent × base
+              target_notional = target_margin × leverage
         Step2 face = contract.face_value_usdt（基础资产/张）
         Step3 qty_raw = target / (face × price)
               qty_raw < min_size → qty = min_size（向上补足）
@@ -66,17 +69,33 @@ class PositionSizer:
         if not price or price <= 0:
             raise ValidationError("无法获取当前行情价，无法换算下单数量")
 
-        # Step1: 先按所选模式算本单保证金，再乘杠杆得到目标名义价值。
-        # 例如固定 5 USDT、10x，应建立约 50 USDT 名义仓位并占用约 5 USDT 保证金。
+        # Step1: 计算本单保证金与名义价值。
+        # ★ 固定金额是「名义价值」，不是保证金：500 名义 + 10x = 50 保证金。
+        #   比例模式仍是保证金比例：预算 2000 × 20% = 400 保证金 → 4000 名义（10x）。
         if amount_mode == "fixed":
-            target_margin = fixed_amount_usdt if fixed_amount_usdt is not None else 0.0
+            target_notional = fixed_amount_usdt if fixed_amount_usdt is not None else 0.0
+            target_margin = target_notional / leverage
         elif amount_mode == "percent":
-            target_margin = account_free_usdt * (percent or 0) / 100.0
+            # ★ 两层百分比必须区分：
+            #   - 有保证金预算：单笔保证金 = 机器人预算 × 开仓比例（如 2000 × 20% = 400）
+            #   - 无预算：单笔保证金 = 账户可用余额 × 开仓比例（原行为）
+            base = percent_base_usdt if percent_base_usdt and percent_base_usdt > 0 else account_free_usdt
+            target_margin = base * (percent or 0) / 100.0
+            target_notional = target_margin * leverage
         else:
             raise ValidationError(f"amount_mode 非法: {amount_mode}")
-        if target_margin <= 0:
-            raise ValidationError("目标保证金必须 > 0")
-        target = target_margin * leverage
+        if target_margin <= 0 or target_notional <= 0:
+            raise ValidationError("目标保证金/名义价值必须 > 0")
+        # ★ 累计预算：剩余额度不足一单时直接跳过，不缩量开仓（避免仓位比例失真）
+        if max_margin_usdt is not None:
+            if max_margin_usdt <= 0:
+                raise ValidationError("本机器人保证金预算已用完，本次不再开仓")
+            if target_margin > max_margin_usdt + 1e-9:
+                raise ValidationError(
+                    f"剩余预算不足：本单需 {target_margin:.2f} USDT 保证金，"
+                    f"仅剩 {max_margin_usdt:.2f} USDT，本单跳过"
+                )
+        target = target_notional
 
         # Step2/3: 数量换算（★ G08 合约级参数）
         face = Decimal(str(self.contract.face_value_usdt))
@@ -103,6 +122,12 @@ class PositionSizer:
                 qty=qty_f,
                 margin=margin,
                 free=account_free_usdt,
+            )
+        # 最小下单量向上补足后可能超出预算：此时宁可不下单，也不突破预算
+        if max_margin_usdt is not None and margin > max_margin_usdt + 1e-9:
+            raise ValidationError(
+                f"保证金预算不足：交易所最小下单量需 {margin:.2f} USDT，"
+                f"剩余预算 {max_margin_usdt:.2f} USDT"
             )
         return SizeIntent(
             qty=qty_f,

@@ -77,8 +77,19 @@ async def _reconcile_uncertain_orders() -> str:
                         order.failure_category = None
                         order.fail_reason = None
                         order.executed_at = datetime.now(timezone.utc)
-                        if order.action in ("open", "add"):
-                            bot.virtual_locked_usdt += order.required_margin_usdt
+                        # ★ 保证金与仓位统一由机器人账本按成交量记账（此处不再手工加锁定量，
+                        #   否则同一笔成交会被重复计入）
+                        pos_side = None
+                        if order.action in ("reduce", "close"):
+                            from api.services.botledger.service import BotLedgerService
+
+                            _ledger = BotLedgerService(db)
+                            _wanted = "long" if (sig.side or "long") == "long" else "short"
+                            _row = await _ledger.get_position(bot.id, sig.symbol, _wanted)
+                            if _row is None:
+                                _rows = await _ledger.open_positions(bot.id, sig.symbol)
+                                _row = _rows[0] if len(_rows) == 1 else None
+                            pos_side = _row.side if _row is not None else _wanted
                         await engine._sync_position(
                             bot,
                             sig,
@@ -88,6 +99,8 @@ async def _reconcile_uncertain_orders() -> str:
                                 filled_qty=result.filled_qty,
                                 avg_price=result.avg_price,
                             ),
+                            leverage=order.leverage,
+                            pos_side=pos_side,
                         )
                         await db.commit()
                         await CopyEngine._push_order_update(bot, sig, order)

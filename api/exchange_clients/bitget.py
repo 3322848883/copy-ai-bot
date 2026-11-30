@@ -461,6 +461,34 @@ class BitgetAdapter(ExchangeAdapter):
             return []
         return out
 
+    async def fetch_order_fee(
+        self, symbol: str, order_id: str, api_key: str, api_secret: str,
+        passphrase: str = "",
+    ) -> float | None:
+        """成交明细汇总实际手续费（/api/v2/mix/order/fills.fee）。"""
+        if getattr(self, "mock", False):
+            return 0.0
+        data = await self._request(
+            "GET", "/api/v2/mix/order/fills",
+            params={"productType": PRODUCT_TYPE, "orderId": order_id, "limit": "100"},
+            api_key=api_key, api_secret=api_secret, passphrase=passphrase,
+        )
+        if isinstance(data, dict):
+            rows = data.get("fillList") or data.get("list") or []
+        elif isinstance(data, list):
+            rows = data
+        else:
+            rows = []
+        matched = [r for r in rows if str(r.get("orderId")) == str(order_id)]
+        if not matched:
+            return None
+        usdt_rows = [
+            r for r in matched if str(r.get("feeCoin") or MARGIN_COIN).upper() == MARGIN_COIN
+        ]
+        if not usdt_rows:
+            return None
+        return sum(abs(float(r.get("fee") or 0)) for r in usdt_rows)
+
     async def fetch_contract_spec(self, symbol: str) -> dict[str, Any]:
         """合约规格（主要作为 G08 回退兜底；正常从 ContractSpec 表读取）。"""
         spec = await self._fetch_spec(self._symbol(symbol))

@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core.errors import ConflictError, NotFoundError, PermissionDenied, ValidationError
-from api.models.bot import CopyBot, CopyOrder, PositionSnapshot
+from api.models.bot import BotPosition, CopyBot, CopyOrder, PositionSnapshot
 from api.models.signal import Strategy
 from api.models.user import ApiKey, Identity
 from api.services.tradetracker.service import TradeTracker
@@ -38,6 +38,8 @@ class BotService:
         sync_on_join: str = "new_only",  # ★ new_only / sync_existing
         margin_mode: str = "isolated",  # ★ G07
         max_total_position_usdt: float = 10_000.0,
+        margin_budget_mode: str = "none",  # none / fixed / equity_pct
+        margin_budget_value: float | None = None,
         paper: bool = False,  # ★ M6 T6.2 沙箱模拟盘
         paper_start_balance: float | None = None,
     ) -> CopyBot:
@@ -126,6 +128,23 @@ class BotService:
             raise ValidationError("sync_on_join 必须为 new_only / sync_existing")
         if margin_mode not in ("isolated", "cross"):
             raise ValidationError("margin_mode 必须为 isolated / cross")
+        if margin_budget_mode not in ("none", "fixed", "equity_pct"):
+            raise ValidationError("margin_budget_mode 必须为 none / fixed / equity_pct")
+        if margin_budget_mode == "fixed" and (margin_budget_value is None or margin_budget_value <= 0):
+            raise ValidationError("固定保证金预算必须为正数")
+        if margin_budget_mode == "equity_pct" and (
+            margin_budget_value is None or not 0 < margin_budget_value <= 100
+        ):
+            raise ValidationError("权益百分比预算必须在 0-100 之间")
+        # ★ 固定预算 + 固定名义价值：按当前杠杆折算的保证金不能大于预算
+        if (
+            amount_mode == "fixed"
+            and margin_budget_mode == "fixed"
+            and fixed_amount_usdt is not None
+            and margin_budget_value is not None
+            and fixed_amount_usdt / max(int(leverage or 1), 1) > margin_budget_value + 1e-9
+        ):
+            raise ValidationError("每笔名义价值按当前杠杆所需保证金超过机器人保证金预算")
         if paper_start_balance is not None and paper_start_balance <= 0:
             raise ValidationError("模拟盘初始资金必须为正数")
 
@@ -142,6 +161,8 @@ class BotService:
             sync_on_join=sync_on_join,
             margin_mode=margin_mode,
             max_total_position_usdt=max_total_position_usdt,
+            margin_budget_mode=margin_budget_mode,
+            margin_budget_value=(margin_budget_value if margin_budget_mode != "none" else None),
             virtual_locked_usdt=0.0,
             status="active",
             paper=paper,
@@ -184,6 +205,8 @@ class BotService:
                     "sync_on_join": getattr(bot, "sync_on_join", "new_only"),
                     "margin_mode": bot.margin_mode,
                     "max_total_position_usdt": bot.max_total_position_usdt,
+                    "margin_budget_mode": getattr(bot, "margin_budget_mode", "none"),
+                    "margin_budget_value": getattr(bot, "margin_budget_value", None),
                     "virtual_locked_usdt": bot.virtual_locked_usdt,
                     "status": bot.status,
                     "paper": bot.paper,  # ★ M6 T6.2 沙箱模拟盘（list 序列化补漏）
@@ -226,6 +249,8 @@ class BotService:
         amount_mode: str | None = None,
         fixed_amount_usdt: float | None = None,
         leverage_mode: str | None = None,
+        margin_budget_mode: str | None = None,
+        margin_budget_value: float | None = None,
     ) -> CopyBot:
         """修改机器人配置（M6 前端补全）：仅允许 active/paused 状态，参数校验与 create 一致。"""
         bot = await self.db.get(CopyBot, bot_id)
@@ -246,6 +271,30 @@ class BotService:
             raise ValidationError("杠杆必须在 1-125 之间")
         if max_total_position_usdt is not None and max_total_position_usdt <= 0:
             raise ValidationError("单笔最大名义价值必须为正数")
+        if margin_budget_mode is not None and margin_budget_mode not in ("none", "fixed", "equity_pct"):
+            raise ValidationError("margin_budget_mode 必须为 none / fixed / equity_pct")
+        _budget_mode = margin_budget_mode if margin_budget_mode is not None else (
+            getattr(bot, "margin_budget_mode", "none") or "none"
+        )
+        _budget_value = (
+            margin_budget_value if margin_budget_value is not None
+            else getattr(bot, "margin_budget_value", None)
+        )
+        if _budget_mode == "fixed" and (_budget_value is None or _budget_value <= 0):
+            raise ValidationError("固定保证金预算必须为正数")
+        if _budget_mode == "equity_pct" and (_budget_value is None or not 0 < _budget_value <= 100):
+            raise ValidationError("权益百分比预算必须在 0-100 之间")
+        _amount_mode = amount_mode if amount_mode is not None else (bot.amount_mode or "percent")
+        _fixed_amount = fixed_amount_usdt if fixed_amount_usdt is not None else bot.fixed_amount_usdt
+        _leverage = int(leverage if leverage is not None else (bot.leverage or 1))
+        if (
+            _amount_mode == "fixed"
+            and _budget_mode == "fixed"
+            and _fixed_amount is not None
+            and _budget_value is not None
+            and _fixed_amount / max(_leverage, 1) > _budget_value + 1e-9
+        ):
+            raise ValidationError("每笔名义价值按当前杠杆所需保证金超过机器人保证金预算")
 
         if percent is not None:
             bot.percent = percent
@@ -261,6 +310,12 @@ class BotService:
             bot.fixed_amount_usdt = fixed_amount_usdt
         if leverage_mode is not None:
             bot.leverage_mode = leverage_mode
+        if margin_budget_mode is not None:
+            bot.margin_budget_mode = margin_budget_mode
+        if margin_budget_value is not None:
+            bot.margin_budget_value = margin_budget_value
+        if (bot.margin_budget_mode or "none") == "none":
+            bot.margin_budget_value = None
 
         await self.db.commit()
         await self.db.refresh(bot)
@@ -275,6 +330,7 @@ class BotService:
         #   与确认弹窗文案一致：删除后持仓快照与历史订单记录一并移除。
         await self.db.execute(delete(CopyOrder).where(CopyOrder.bot_id == bot_id))
         await self.db.execute(delete(PositionSnapshot).where(PositionSnapshot.bot_id == bot_id))
+        await self.db.execute(delete(BotPosition).where(BotPosition.bot_id == bot_id))
         await self.db.delete(bot)
         await self.db.commit()
 
@@ -290,6 +346,7 @@ class BotService:
                 raise ValidationError("初始资金必须为正数")
             bot.paper_start_balance = float(balance)
         await self.db.execute(delete(PositionSnapshot).where(PositionSnapshot.bot_id == bot_id))
+        await self.db.execute(delete(BotPosition).where(BotPosition.bot_id == bot_id))
         bot.virtual_locked_usdt = 0.0
         await self.db.commit()
         await self.db.refresh(bot)
