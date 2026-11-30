@@ -38,6 +38,11 @@ logger = logging.getLogger("signal-saas.scraper.binance")
 
 BASE = "https://www.binance.com"
 FAPI_BASE = "https://fapi.binance.com"
+# ★ 美区 IP 直连 fapi 返回 451，标记价格回落 Gate 同名合约行情
+GATE_TICKERS_URL = "https://api.gateio.ws/api/v4/futures/usdt/tickers"
+# 命中 451 后 5 分钟内跳过 fapi，直接走 Gate 兜底（省一次请求与日志）
+_fapi_blocked_until = 0.0
+FAPI_BLOCK_COOLDOWN_S = 300
 POSITIONS_PATH = "/bapi/futures/v1/friendly/future/copy-trade/lead-data/positions"
 DETAIL_PATH = "/bapi/futures/v1/friendly/future/copy-trade/lead-portfolio/detail"
 ORDER_HISTORY_PATH = "/bapi/futures/v1/friendly/future/copy-trade/lead-portfolio/order-history"
@@ -732,8 +737,11 @@ class BinanceScraper:
         公开 positions 接口对多数作品集为空，详情页持仓以推导簿为准，
         这里只补最新标记价用于计算名义价值与浮动盈亏。
         """
+        global _fapi_blocked_until
         if not symbols:
             return {}
+        if time.monotonic() < _fapi_blocked_until:
+            return await self._fetch_gate_mark_prices(symbols)
         try:
             client = await self._http()
             resp = await client.get(f"{FAPI_BASE}/fapi/v1/ticker/price")
@@ -745,9 +753,40 @@ class BinanceScraper:
                 for r in rows
                 if isinstance(r, dict) and r.get("symbol") in wanted and r.get("price")
             }
-        except Exception as exc:  # noqa: BLE001 行情失败不阻断采集
-            logger.warning("binance mark price fetch fail: %s", exc)
+        except Exception:  # noqa: BLE001 行情失败不阻断采集
+            _fapi_blocked_until = time.monotonic() + FAPI_BLOCK_COOLDOWN_S
+            logger.info("binance fapi 不可用，%ss 内直接使用 Gate 兜底行情", FAPI_BLOCK_COOLDOWN_S)
+            return await self._fetch_gate_mark_prices(symbols)
+
+    async def _fetch_gate_mark_prices(self, symbols: list[str]) -> dict[str, float]:
+        """币安行情被地区封锁时，用 Gate 同名合约最新价兜底。
+
+        Gate 合约名与统一符号同名（BTC_USDT），实测覆盖 22/24 品种；
+        未覆盖的品种不返回，调用方按「无行情」回退开仓价。
+        """
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(8.0)) as client:
+                resp = await client.get(GATE_TICKERS_URL)
+                resp.raise_for_status()
+                rows = resp.json()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("gate 兜底行情也失败: %s", exc)
             return {}
+        wanted = {str(s).replace("_", "") for s in symbols}
+        out: dict[str, float] = {}
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict):
+                continue
+            contract = str(row.get("contract") or "").replace("_", "")
+            if contract not in wanted:
+                continue
+            try:
+                last = float(row.get("last") or 0)
+            except (TypeError, ValueError):
+                continue
+            if last > 0:
+                out[contract] = last
+        return out
 
     async def fetch_detail(self, portfolio_id: str) -> dict:
         data = await self._fetch(portfolio_id, DETAIL_PATH)

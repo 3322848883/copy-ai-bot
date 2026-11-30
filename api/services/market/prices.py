@@ -7,11 +7,14 @@
 """
 from __future__ import annotations
 
+import logging
 import time
 
 import httpx
 
 from api.core.config import get_settings
+
+logger = logging.getLogger("signal-saas.market.prices")
 
 GATE_TICKERS_URL = "https://api.gateio.ws/api/v4/futures/usdt/tickers"
 BINANCE_TICKERS_URL = "https://fapi.binance.com/fapi/v1/ticker/price"
@@ -90,7 +93,7 @@ def parse_okx_tickers(rows: list[dict] | None) -> dict[str, float]:
     return out
 
 
-async def _fetch_snapshot(exchange: str) -> dict[str, float]:
+async def _fetch_exchange_snapshot(exchange: str) -> dict[str, float]:
     if exchange == "binance":
         url = BINANCE_TICKERS_URL
     elif exchange == "okx":
@@ -113,6 +116,25 @@ async def _fetch_snapshot(exchange: str) -> dict[str, float]:
     if not isinstance(payload, list):
         return {}
     return parse_binance_tickers(payload) if exchange == "binance" else parse_gate_tickers(payload)
+
+
+BINANCE_BLOCK_COOLDOWN_S = 300
+_binance_blocked_until = 0.0
+
+
+async def _fetch_snapshot(exchange: str) -> dict[str, float]:
+    """取行情快照；币安被地区封锁（451）时用 Gate 同名合约兜底。"""
+    global _binance_blocked_until
+    if exchange == "binance" and time.monotonic() < _binance_blocked_until:
+        return await _fetch_exchange_snapshot("gate")
+    try:
+        return await _fetch_exchange_snapshot(exchange)
+    except Exception:  # noqa: BLE001
+        if exchange != "binance":
+            raise
+        _binance_blocked_until = time.monotonic() + BINANCE_BLOCK_COOLDOWN_S
+        logger.warning("binance 行情不可用，%ss 内直接用 Gate 兜底", BINANCE_BLOCK_COOLDOWN_S)
+        return await _fetch_exchange_snapshot("gate")
 
 
 async def get_prices(symbols: list[str], exchange: str = "binance") -> dict[str, float]:
