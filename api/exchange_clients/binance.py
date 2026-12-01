@@ -32,7 +32,9 @@ logger = logging.getLogger("signal-saas.exchange.binance")
 FAPI_BASE = "https://fapi.binance.com"
 # /sapi 权限接口在现货域名，fapi 域名下不存在
 SAPI_BASE = "https://api.binance.com"
-EXCHANGE_INFO_URL = f"{FAPI_BASE}/fapi/v1/exchangeInfo"
+# ★ 规格接口单独走 www 域名：fapi.binance.com 在美区 IP 恒为 451，
+#   而 www.binance.com 未被封锁（同域 bapi 采集接口一直是 200），实测 200/1.19MB。
+EXCHANGE_INFO_URL = "https://www.binance.com/fapi/v1/exchangeInfo"
 
 _SPEC_TTL_S = 3600.0
 _spec_cache: dict[str, dict[str, Any]] = {}
