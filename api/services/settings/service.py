@@ -316,3 +316,9 @@ def risk_rule_float(key: str, default: float) -> float:
         return float(get_risk_rule(key, default))
     except (TypeError, ValueError):
         return default
+
+
+def risk_rule_bool(key: str, default: bool) -> bool:
+    """读取风控布尔开关（"1"/"true"/"on"/"yes" 视为 True）。"""
+    raw = get_risk_rule(key, "1" if default else "0")
+    return str(raw).strip().lower() in ("1", "true", "on", "yes")

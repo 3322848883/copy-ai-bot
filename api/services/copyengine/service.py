@@ -5,7 +5,7 @@ import logging
 import hashlib
 import asyncio
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import ROUND_FLOOR, Decimal
 
 from sqlalchemy import select
@@ -19,6 +19,7 @@ from api.models.exchange import ContractSpec
 from api.models.signal import SourceSignal, Strategy, Trader
 from api.models.user import ApiKey
 from api.services.botledger.service import BotLedgerService
+from api.services.copyengine.entry_wait import decide_entry, load_entry_wait_config
 from api.services.copyengine.sizer import Contract, InsufficientBalance, PositionSizer
 from api.services.executor.service import ExecResult, OrderRouter
 from api.services.riskengine.service import OrderIntent, RiskEngine
@@ -321,6 +322,9 @@ class CopyEngine:
                     "已阻止假成交；实盘请以 APP_ENV=prod 运行，或改用模拟盘",
                 )
 
+        # ★ 带单员平仓/减仓时同步取消或缩减等待中的入场意图
+        await self._adjust_waiting_on_release(bot, sig)
+
         # ★ G03 action 路由
         if sig.action == "close":
             return await self._exec_close(bot, sig, api_key_row, api_secret)
@@ -382,7 +386,9 @@ class CopyEngine:
         remaining_budget: float | None = None
         if budget is not None:
             used = float(bot.virtual_locked_usdt or 0.0)
-            remaining_budget = max(budget - used, 0.0)
+            # ★ 等待入场意图同样占用预算（仅预留扣减，不占账户敞口）
+            pending_wait = await self._pending_wait_margin(bot.id)
+            remaining_budget = max(budget - used - pending_wait, 0.0)
             if remaining_budget <= 0:
                 return await self._fail_persist(
                     bot, sig, "risk",
@@ -414,6 +420,31 @@ class CopyEngine:
         except ValidationError as exc:
             category = "risk" if "预算" in exc.message else ("min_size" if "名义" in exc.message else "other")
             return await self._fail_persist(bot, sig, category, exc.message)
+
+        # ★ 更优价等待入场：当前价劣化超过追价容忍时先生成等待意图，成交时再统一重评风控
+        anchor = self._signal_anchor(sig)
+        if anchor is not None:
+            cfg = load_entry_wait_config()
+            if cfg.enabled and cfg.wait_seconds > 0:
+                market: float | None = None
+                try:
+                    market = await self._market_price(sig.exchange, sig.symbol)
+                except ValidationError:
+                    market = None  # 行情取不到 → 退回立即执行，不误挂等待
+                now = datetime.now(timezone.utc)
+                opened_at = getattr(sig, "opened_at", None) or now
+                if opened_at.tzinfo is None:
+                    opened_at = opened_at.replace(tzinfo=timezone.utc)
+                anchor_age_s = (now - opened_at).total_seconds()
+                decision = decide_entry(
+                    side=sig.side, anchor=anchor, market=market,
+                    anchor_age_s=anchor_age_s, cfg=cfg,
+                )
+                if decision == "wait":
+                    return await self._create_waiting_order(
+                        bot, sig, anchor=anchor, qty=intent.qty,
+                        margin=intent.margin_usdt, leverage=leverage, cfg=cfg,
+                    )
 
         # 风控
         # ★ 隐藏仓位上下文（2026-08-23）：仅模式A open/add 需要（风控 hidden_position
@@ -577,6 +608,338 @@ class CopyEngine:
                 bot, sig, qty, 0.0, exec_res, api_row, order=pending, leverage=leverage,
                 pos_side=ledger_row.side,
             )
+
+    # ── 更优价等待入场 ──
+    @staticmethod
+    def _signal_anchor(sig) -> float | None:
+        """锚价：带单员该笔成交价（持久化列优先，回退瞬时属性）。"""
+        for value in (getattr(sig, "price", None), getattr(sig, "_price", None)):
+            try:
+                if value and float(value) > 0:
+                    return float(value)
+            except (TypeError, ValueError):
+                pass
+        return None
+
+    async def _pending_wait_margin(self, bot_id: int, *, exclude_id: int | None = None) -> float:
+        """本机器人等待中订单占用的保证金合计（仅预算预留，不占账户敞口）。"""
+        from sqlalchemy import func
+
+        stmt = select(func.coalesce(func.sum(CopyOrder.required_margin_usdt), 0.0)).where(
+            CopyOrder.bot_id == bot_id,
+            CopyOrder.status == "waiting",
+        )
+        if exclude_id is not None:
+            stmt = stmt.where(CopyOrder.id != exclude_id)
+        return float((await self.db.execute(stmt)).scalar() or 0.0)
+
+    async def _create_waiting_order(
+        self, bot, sig: SourceSignal, *, anchor: float, qty: float, margin: float,
+        leverage: int | None, cfg,
+    ) -> CopyOrder:
+        """生成等待意图；同 bot+symbol+side 已有等待单时合并到旧单。
+
+        ★ 被合并的新行保留为 canceled：_process_bot 依赖 (bot_id, signal_id)
+          做同信号幂等，不落行时 Celery 重投会把同一信号重复合并。
+        """
+        now = datetime.now(timezone.utc)
+        order = CopyOrder(
+            bot_id=bot.id,
+            signal_id=sig.id,
+            action=sig.action,
+            qty=qty,
+            filled_qty=0.0,
+            client_order_id=self._client_order_id(bot.id, sig.id),
+            leverage=leverage or bot.leverage,
+            required_margin_usdt=margin,
+            status="waiting",
+            anchor_price=anchor,
+            target_price=anchor,
+            expires_at=now + timedelta(seconds=float(cfg.wait_seconds)),
+            wait_reason="等待更优价入场",
+        )
+        self.db.add(order)
+        await self.db.flush()
+        old = await self.db.scalar(
+            select(CopyOrder)
+            .join(SourceSignal, SourceSignal.id == CopyOrder.signal_id)
+            .where(
+                CopyOrder.bot_id == bot.id,
+                SourceSignal.symbol == sig.symbol,
+                SourceSignal.side == sig.side,
+                CopyOrder.status == "waiting",
+                CopyOrder.id != order.id,
+            )
+            .order_by(CopyOrder.id.asc())
+            .limit(1)
+        )
+        if old is not None:
+            old_qty = float(old.qty or 0.0)
+            new_qty_value = float(qty or 0.0)
+            total_qty = old_qty + new_qty_value
+            old_anchor = float(old.anchor_price or anchor)
+            merged_anchor = (
+                (old_qty * old_anchor + new_qty_value * anchor) / total_qty
+                if total_qty > 0 else anchor
+            )
+            old.qty = total_qty
+            old.required_margin_usdt = (
+                float(old.required_margin_usdt or 0.0) + float(margin or 0.0)
+            )
+            old.anchor_price = merged_anchor
+            old.target_price = merged_anchor
+            # 时区 normalize 后取较晚的截止时间（DB 可能回读为 naive）
+            old_expires = old.expires_at
+            if old_expires is not None and old_expires.tzinfo is None:
+                old_expires = old_expires.replace(tzinfo=timezone.utc)
+            if old_expires is None or order.expires_at > old_expires:
+                old.expires_at = order.expires_at
+            old.wait_reason = "等待更优价入场（多笔加仓合并）"
+            order.status = "canceled"
+            order.failure_category = None
+            order.fail_reason = f"已合并至 #{old.id}"
+            order.wait_reason = "等待更优价入场（多笔加仓合并）"
+        await self.db.commit()
+        await self.db.refresh(order)
+        if old is not None:
+            await self.db.refresh(old)
+            return old
+        return order
+
+    async def execute_waiting(self, order_id: int) -> CopyOrder | None:
+        """watcher 调用：等待单达到锚价后按原计划 IOC 入场（成交前统一重评风控）。"""
+        order = await self.db.get(CopyOrder, order_id)
+        if order is None or order.status != "waiting":
+            return None
+        bot = await self.db.get(CopyBot, order.bot_id)
+        if bot is None or bot.status != "active":
+            return await self._cancel_wait(order, "机器人已停止，取消等待入场")
+
+        from api.models.signal import Strategy
+        from api.models.user import Identity as _Identity, User as _User
+
+        strategy = await self.db.get(Strategy, bot.strategy_id)
+        user_row = await self.db.get(_User, bot.user_id)
+        ident = await self.db.get(_Identity, bot.user_id)
+        if (
+            strategy is None
+            or strategy.status != "listed"
+            or not strategy.follow_enabled
+            or user_row is None
+            or not user_row.is_active
+            or user_row.is_frozen
+            or bool(ident and ident.locked)
+        ):
+            return await self._cancel_wait(order, "策略或账号状态变化，取消等待入场")
+
+        # 凭据加载：模拟盘复用 _process_bot 的 paper 分支（有 api_key_id 才加载）
+        api_row = None
+        api_secret = ""
+        if getattr(bot, "paper", False):
+            if bot.api_key_id is not None:
+                candidate = await self.db.get(ApiKey, bot.api_key_id)
+                if candidate is not None and candidate.user_id == bot.user_id:
+                    api_row = candidate
+                    try:
+                        api_secret = self._decrypt_secret(candidate)
+                    except Exception:  # noqa: BLE001 模拟盘无需凭据，解密失败忽略
+                        api_row = None
+                        api_secret = ""
+        else:
+            api_row = await self.db.get(ApiKey, bot.api_key_id)
+            if api_row is None:
+                order.status = "failed"
+                order.failure_category = "permission"
+                order.fail_reason = "API 凭据不存在（实盘跟单必须绑定 API Key）"
+                await self.db.commit()
+                return order
+            if (
+                api_row.status != "active"
+                or api_row.user_id != bot.user_id
+                or api_row.exchange != bot.exchange
+            ):
+                order.status = "failed"
+                order.failure_category = "permission"
+                order.fail_reason = "API 凭据已停用、归属错误或交易所不匹配"
+                await self.db.commit()
+                return order
+            api_secret = self._decrypt_secret(api_row)
+
+        sig = await self.db.get(SourceSignal, order.signal_id)
+        if sig is None:
+            order.status = "failed"
+            order.failure_category = "symbol"
+            order.fail_reason = f"信号不存在: #{order.signal_id}"[:255]
+            await self.db.commit()
+            return order
+        contract = await self._get_contract(sig.exchange, sig.symbol)
+        if contract is None:
+            order.status = "failed"
+            order.failure_category = "symbol"
+            order.fail_reason = f"合约规格缺失: {sig.symbol}"[:255]
+            await self.db.commit()
+            return order
+
+        conflict = await self._check_account_consistency(bot)
+        if conflict:
+            order.status = "failed"
+            order.failure_category = "risk"
+            order.fail_reason = conflict[:255]
+            await self.db.commit()
+            return order
+
+        async with self._account_lock(bot) as locked:
+            if not locked:
+                # 同一交易账户正在下单：本轮跳过，不改状态，下轮重试
+                return None
+            await self.db.refresh(order)
+            if order.status != "waiting":
+                return None
+            return await self._submit_waiting_locked(
+                order, bot, sig, api_row, api_secret, contract
+            )
+
+    async def _submit_waiting_locked(
+        self, order: CopyOrder, bot, sig: SourceSignal, api_row, api_secret: str, contract,
+    ) -> CopyOrder:
+        """锁内执行等待单：重验预算/风控 → IOC 下单 → 落账本。"""
+        _balance, equity = await self._get_balances(bot, api_row, api_secret)
+        budget = self._bot_margin_budget(bot, equity)
+        if budget is not None:
+            pending_other = await self._pending_wait_margin(bot.id, exclude_id=order.id)
+            if (
+                float(bot.virtual_locked_usdt or 0.0)
+                + pending_other
+                + float(order.required_margin_usdt or 0.0)
+                > budget
+            ):
+                return await self._cancel_wait(order, "保证金预算不足，已放弃等待入场")
+
+        leverage = await self._resolve_leverage(bot, sig, api_row)
+
+        # ★ 隐藏仓位上下文（与 _open_add_locked 一致）
+        trader_hidden = False
+        if (sig.source_mode or "A") == "A":
+            trader_row = await self.db.scalar(
+                select(Trader).where(
+                    Trader.exchange == sig.exchange, Trader.trader_id == sig.source_trader_id
+                )
+            )
+            trader_hidden = bool(trader_row and trader_row.hide_position)
+        from api.models.user import Identity as _Identity
+
+        ident = await self.db.get(_Identity, bot.user_id)
+        # ★ 等待单在成交时才做风控：延迟红线从「本次执行时刻」起算，避免等待时长误杀
+        now = datetime.now(timezone.utc)
+        sig._risk_received_at = now
+        risk_res = await self.risk.evaluate(
+            OrderIntent(
+                user_id=bot.user_id,
+                bot_id=bot.id,
+                strategy_id=bot.strategy_id,
+                exchange=bot.exchange,
+                symbol=sig.symbol,
+                action=sig.action,
+                margin_usdt=order.required_margin_usdt,
+                signal_received_at=now,
+                source_mode=sig.source_mode,
+                subscription_active=await self._subscription_active(bot.user_id),
+                identity_type=(ident.identity_type if ident else "normal") or "normal",
+                bot_virtual_locked=bot.virtual_locked_usdt,
+                bot_max_total_position=bot.max_total_position_usdt,
+                account_equity=0.0 if getattr(bot, "paper", False) else equity,
+                account_open_margin=(
+                    0.0 if getattr(bot, "paper", False)
+                    else await BotLedgerService.account_open_margin(self.db, bot.api_key_id)
+                ),
+                global_concurrent_now=await self._count_open_positions(),
+                today_realized_pnl=await self._user_open_pnl(bot.user_id),
+                extra={"trader_hide_position": trader_hidden},
+            )
+        )
+        if risk_res.rejected:
+            order.status = "failed"
+            order.failure_category = "risk"
+            order.fail_reason = f"{risk_res.rule}: {risk_res.reason}"[:255]
+            await self.db.commit()
+            return order
+
+        # 按锚价成交（PaperBroker 与实盘 OrderRouter 都读 sig._price 作为 signal_price）
+        sig._price = order.anchor_price
+        order.status = "pending"
+        order.leverage = leverage
+        await self.db.commit()
+        side = "buy" if sig.side == "long" else "sell"
+        exec_res = await self._execute_order(
+            bot=bot, sig=sig, side=side, qty=order.qty,
+            leverage=leverage, margin_mode=bot.margin_mode, reduce_only=False,
+            api_key=getattr(api_row, "api_key", "") or "", api_secret=api_secret,
+            passphrase=getattr(api_row, "api_passphrase", "") or "",
+        )
+        return await self._finalize(
+            bot, sig, order.qty, order.required_margin_usdt, exec_res, api_row,
+            order=order, leverage=leverage,
+            pos_side="long" if sig.side == "long" else "short",
+        )
+
+    async def _cancel_wait(self, order: CopyOrder, reason: str, status: str = "canceled") -> CopyOrder:
+        """取消等待意图：保留 wait_reason，原因写入 fail_reason 便于后台展示。"""
+        order.status = status
+        order.fail_reason = reason[:255]
+        await self.db.commit()
+        await self.db.refresh(order)
+        return order
+
+    async def _adjust_waiting_on_release(self, bot, sig: SourceSignal) -> None:
+        """带单员平仓/减仓联动：取消或按比例缩减本机器人等待中的入场意图。"""
+        if sig.action not in ("close", "reduce"):
+            return
+        rows = (
+            await self.db.execute(
+                select(CopyOrder, SourceSignal)
+                .join(SourceSignal, SourceSignal.id == CopyOrder.signal_id)
+                .where(CopyOrder.bot_id == bot.id, CopyOrder.status == "waiting")
+            )
+        ).all()
+        if not rows:
+            return
+        changed = False
+        contract = None
+        for order, row_sig in rows:
+            if (row_sig.symbol or "") != (sig.symbol or ""):
+                continue
+            if sig.action == "close":
+                order.status = "canceled"
+                order.fail_reason = "带单员已平仓，取消等待入场"
+                changed = True
+                continue
+            if (row_sig.side or "") != (sig.side or ""):
+                continue
+            try:
+                ratio = float(sig.percent) if sig.percent is not None else 0.5
+            except (TypeError, ValueError):
+                ratio = 0.5
+            if ratio >= 1 or ratio <= 0:
+                order.status = "canceled"
+                order.fail_reason = "带单员已大幅减仓，取消等待入场"
+                changed = True
+                continue
+            new_qty = float(order.qty or 0.0) * (1 - ratio)
+            if contract is None:
+                contract = await self._get_contract(sig.exchange, sig.symbol)
+            if contract is not None and new_qty < contract.min_size:
+                order.status = "canceled"
+                order.fail_reason = "减仓后低于最小下单量，取消等待入场"
+                changed = True
+                continue
+            order.qty = new_qty
+            order.required_margin_usdt = float(order.required_margin_usdt or 0.0) * (1 - ratio)
+            note = "带单员减仓，等待数量同步缩减"
+            prev = order.wait_reason or ""
+            order.wait_reason = (prev if note in prev else f"{prev}；{note}").strip("；")[:64]
+            changed = True
+        if changed:
+            await self.db.commit()
 
     # ── 账本/账户辅助 ──
     async def _ledger_position_for_signal(
@@ -794,6 +1157,10 @@ class CopyEngine:
     @staticmethod
     def _risk_timestamp(sig) -> datetime:
         """开仓/加仓使用源事件时间，平仓类保留接收时间（且延迟规则本就豁免）。"""
+        # ★ 等待入场成交时由执行侧指定「风险评估时刻」，优先级最高（绕过延迟红线误杀）
+        forced = getattr(sig, "_risk_received_at", None)
+        if forced is not None:
+            return forced if forced.tzinfo else forced.replace(tzinfo=timezone.utc)
         at = (
             getattr(sig, "opened_at", None)
             if getattr(sig, "action", None) in {"open", "add"}

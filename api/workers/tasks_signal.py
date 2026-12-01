@@ -441,9 +441,11 @@ async def _handle_events(
         db.add(sig)
         await db.flush()
         await db.refresh(sig)
-        # ★ 源成交价（非持久化字段）：供执行侧换算下单数量 / 模拟盘成交价。
+        # ★ 源成交价（瞬时 + 持久化）：供执行侧换算下单数量 / 模拟盘成交价。
         #   币安代币化股票等符号在平台行情源可能不存在，缺价会导致开仓直接失败。
+        #   持久化列 sig.price 供进程重启后 watcher 还原锚价（_price 仅进程内有效）。
         if ev.price and ev.price > 0:
+            sig.price = float(ev.price)
             sig._price = float(ev.price)
         # ★ 陈旧信号保护：停机补采/窗口回放会带回数小时前的成交。
         #   超过 signal_max_age_seconds 只归档不跟单；close 例外（迟到平仓优于仓位裸露）。

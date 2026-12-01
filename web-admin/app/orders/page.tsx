@@ -8,6 +8,7 @@ import { useToast } from "@/components/Toast";
 type OrderRow = {
   id: number; user_email: string; strategy_name: string; action: string; action_label: string;
   symbol: string; side: string; leverage: number; qty: number; filled_qty: number; avg_price: number | null;
+  anchor_price?: number | null; target_price?: number | null; expires_at?: string | null; wait_reason?: string | null;
   exchange_order_id: string; required_margin_usdt: number;
   status: string; status_label: string; failure_category: string | null; fail_reason?: string | null;
   latency_ms: number | null; created_at?: string | null; executed_at: string | null;
@@ -21,8 +22,11 @@ const PAGE_SIZE = 50;
 /** 动作筛选（"全部"同时复位动作与状态，对齐设计稿单条 全部 语义）。 */
 const ACTIONS = ["", "open", "add", "reduce", "close"];
 const ACTION_LABEL: Record<string, string> = { "": "全部", open: "开仓", add: "加仓", reduce: "减仓", close: "平仓" };
-const STATUSES = ["filled", "failed", "pending"];
-const STATUS_LABEL: Record<string, string> = { filled: "已成交", failed: "已失败", pending: "待执行" };
+const STATUSES = ["filled", "failed", "pending", "waiting", "expired", "canceled"];
+const STATUS_LABEL: Record<string, string> = {
+  filled: "已成交", failed: "已失败", pending: "待执行",
+  waiting: "等待更优价", expired: "等待超时", canceled: "已取消",
+};
 
 /** 设计稿失败归类报表：failure_category 枚举（risk 由 KPI「风控拦截」单独展示；
  *  no_position=带单员平/减仓时本账户无该仓位，2026-08-20 从 other 拆出——常见于中途开始跟单，属预期状态不匹配）。 */
@@ -73,6 +77,10 @@ function statusBadge(o: OrderRow) {
     return <span className="badge badge-err">已失败</span>;
   }
   if (o.status === "pending") return <span className="badge badge-info">待执行</span>;
+  // ★ 更优价等待入场：等待=info，超时/取消=muted，避免被当成失败
+  if (o.status === "waiting") return <span className="badge badge-info">等待更优价</span>;
+  if (o.status === "expired") return <span className="badge badge-muted">等待超时</span>;
+  if (o.status === "canceled" || o.status === "cancelled") return <span className="badge badge-muted">已取消</span>;
   return <span className="badge badge-muted">{o.status_label || o.status}</span>;
 }
 
@@ -254,9 +262,27 @@ export default function AdminOrdersPage() {
                     {o.status === "filled" && o.filled_qty !== o.qty ? <span className="sub-ref"> / {o.qty}</span> : null}
                     {o.leverage ? <span className="sub-ref"> ×{o.leverage}</span> : null}
                   </td>
-                  <td className="num">{fmtPrice(estPrice(o))}</td>
+                  <td className="num">
+                    {o.status === "waiting" && o.target_price != null ? fmtPrice(o.target_price) : fmtPrice(estPrice(o))}
+                    {/* ★ 更优价等待入场：锚价/目标价仅在该订单确有等待字段时展示 */}
+                    {o.anchor_price != null && (
+                      <div className="sub-ref" title="锚价 = 带单员成交价">锚 {fmtPrice(o.anchor_price)}</div>
+                    )}
+                  </td>
                   <td>
                     {statusBadge(o)}
+                    {o.status === "waiting" && o.expires_at && (
+                      <div className="sub-ref" title="等待截止时间">截止 {fmtTime(o.expires_at)}</div>
+                    )}
+                    {o.wait_reason && (o.status === "waiting" || o.status === "expired" || o.status === "canceled" || o.status === "cancelled") && (
+                      <div
+                        className="sub-ref"
+                        style={{ maxWidth: 260, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+                        title={o.wait_reason}
+                      >
+                        {o.wait_reason}
+                      </div>
+                    )}
                     {o.status === "failed" && o.failure_category && (
                       <div className="sub-ref">{FAIL_NAMES[o.failure_category] || o.failure_category}</div>
                     )}

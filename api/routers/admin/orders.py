@@ -11,7 +11,16 @@ from api.models.user import User
 router = APIRouter(prefix="/orders", tags=["admin-orders"])
 
 ACTION_LABEL = {"open": "开仓", "add": "加仓", "reduce": "减仓", "close": "平仓"}
-STATUS_LABEL = {"pending": "待执行", "filled": "已成交", "failed": "已失败", "cancelled": "已取消"}
+STATUS_LABEL = {
+    "pending": "待执行",
+    "filled": "已成交",
+    "failed": "已失败",
+    "cancelled": "已取消",
+    # ★ 更优价等待入场（entry-wait T7）
+    "waiting": "等待更优价",
+    "expired": "等待超时",
+    "canceled": "已取消",
+}
 
 
 @router.get("")
@@ -60,6 +69,10 @@ async def list_orders(
                 "qty": o.qty,
                 "filled_qty": o.filled_qty,
                 "avg_price": o.avg_price,
+                "anchor_price": o.anchor_price,
+                "target_price": o.target_price,
+                "expires_at": o.expires_at.isoformat() if o.expires_at else None,
+                "wait_reason": o.wait_reason or "",
                 "exchange_order_id": o.exchange_order_id or "",
                 "client_order_id": o.client_order_id or "",
                 "required_margin_usdt": o.required_margin_usdt,

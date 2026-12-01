@@ -27,6 +27,11 @@ RISK_RULES: dict[str, dict] = {
     "batch_invite_verify_hours": {"default": 48, "label": "批量邀请核实", "unit": "h", "group": "提现风控"},
     "cross_exchange_block": {"default": True, "label": "跨所拦截", "unit": "", "group": "跨所拦截", "bool": True},
     "api_withdraw_deny": {"default": True, "label": "API 提现权限", "unit": "", "group": "跨所拦截", "bool": True},
+    "entry_wait_enabled": {"default": 0, "label": "更优价等待入场", "unit": "", "group": "更优价入场", "bool": True},
+    "entry_chase_tolerance_bps": {"default": 20, "label": "追价容忍（0=不允许任何追价）", "unit": "bps", "group": "更优价入场"},
+    "entry_wait_seconds": {"default": 300, "label": "等待时长（0=不等待）", "unit": "s", "group": "更优价入场"},
+    "entry_anchor_max_age_seconds": {"default": 900, "label": "锚价最大时效（0=不限）", "unit": "s", "group": "更优价入场"},
+    "entry_max_pullback_pct": {"default": 3, "label": "反向放弃阈值（0=不限）", "unit": "%", "group": "更优价入场"},
 }
 
 

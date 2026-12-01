@@ -390,30 +390,62 @@ class BotService:
                 },
                 {
                     "stage": "task",
-                    "label": "生成跟单任务",
+                    "label": "生成等待任务" if o.status in ("waiting", "expired", "canceled") else "生成跟单任务",
                     "at": o.created_at.isoformat() if o.created_at else None,
                     "status": "done",
                     "detail": f"委托数量 {o.qty}",
                 },
-                {
-                    "stage": "order",
-                    "label": "提交交易所",
-                    "at": (o.executed_at or o.created_at).isoformat() if (o.executed_at or o.created_at) else None,
-                    "status": "done" if o.exchange_order_id else ("failed" if o.status == "failed" else "pending"),
-                    "detail": o.exchange_order_id or "—",
-                },
-                {
-                    "stage": "fill" if o.status == "filled" else "error",
-                    "label": "成交" if o.status == "filled" else "失败原因",
-                    "at": (o.executed_at.isoformat() if o.executed_at else None),
-                    "status": "done" if o.status == "filled" else "failed",
-                    "detail": (
-                        f"成交 {o.filled_qty} @ {o.avg_price}"
-                        if o.status == "filled"
-                        else (o.fail_reason or o.failure_category or "未成交")
-                    ),
-                },
             ]
+            # ★ 更优价等待入场：等待单不产生交易所委托，单独给出等待/结束阶段，避免误标为「提交交易所/失败」
+            if o.status == "waiting":
+                timeline.append(
+                    {
+                        "stage": "wait",
+                        "label": "等待更优价入场",
+                        "at": o.created_at.isoformat() if o.created_at else None,
+                        "status": "pending",
+                        "detail": (
+                            f"锚价 {o.anchor_price} / 目标 {o.target_price} · 截止 "
+                            f"{o.expires_at.isoformat() if o.expires_at else '—'}"
+                            if o.anchor_price is not None
+                            else (o.wait_reason or "等待价格回到锚价")
+                        ),
+                    }
+                )
+            elif o.status in ("expired", "canceled"):
+                ended_at = o.executed_at or o.expires_at or o.created_at
+                timeline.append(
+                    {
+                        "stage": "wait_end",
+                        "label": "等待超时" if o.status == "expired" else "等待取消",
+                        "at": ended_at.isoformat() if ended_at else None,
+                        "status": "pending",
+                        "detail": o.fail_reason or o.wait_reason or ("未触发更优价" if o.status == "expired" else "已取消等待"),
+                    }
+                )
+            else:
+                timeline.append(
+                    {
+                        "stage": "order",
+                        "label": "提交交易所",
+                        "at": (o.executed_at or o.created_at).isoformat() if (o.executed_at or o.created_at) else None,
+                        "status": "done" if o.exchange_order_id else ("failed" if o.status == "failed" else "pending"),
+                        "detail": o.exchange_order_id or "—",
+                    }
+                )
+                timeline.append(
+                    {
+                        "stage": "fill" if o.status == "filled" else "error",
+                        "label": "成交" if o.status == "filled" else "失败原因",
+                        "at": (o.executed_at.isoformat() if o.executed_at else None),
+                        "status": "done" if o.status == "filled" else "failed",
+                        "detail": (
+                            f"成交 {o.filled_qty} @ {o.avg_price}"
+                            if o.status == "filled"
+                            else (o.fail_reason or o.failure_category or "未成交")
+                        ),
+                    }
+                )
             out.append(
                 {
                     "id": o.id,
@@ -421,6 +453,10 @@ class BotService:
                     "qty": o.qty,
                     "filled_qty": o.filled_qty,
                     "avg_price": o.avg_price,
+                    "anchor_price": o.anchor_price,
+                    "target_price": o.target_price,
+                    "expires_at": o.expires_at.isoformat() if o.expires_at else None,
+                    "wait_reason": o.wait_reason,
                     "exchange_order_id": o.exchange_order_id,
                     "client_order_id": o.client_order_id,
                     "leverage": o.leverage,

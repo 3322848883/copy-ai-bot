@@ -21,6 +21,9 @@ class SourceSignal(TimestampMixin, Base):
     side: Mapped[str] = mapped_column(String(8))  # long / short
     leverage: Mapped[int] = mapped_column(Integer, default=1)
     qty: Mapped[float] = mapped_column(Float)
+    # ★ 带单员成交价（更优价等待入场锚价）：此前仅有瞬时属性 sig._price，
+    #   跨进程/重启即丢失，waiting 单无法在 watcher 中还原锚价。
+    price: Mapped[float | None] = mapped_column(Float, nullable=True)
     # ★ 带单员持仓占比（leader 该 symbol 占其组合比例，∈[0,1]，如 0.20=20%）
     #   真实 feed 用其做 qty 换算（percent × 保证金）；批量/WS 无此信息为 None
     percent: Mapped[float | None] = mapped_column(Float, nullable=True)

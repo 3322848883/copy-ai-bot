@@ -221,6 +221,19 @@ export default function AdminRiskPage() {
             </div>
             <div className="param-row"><span className="param-label">API 提现权限</span><span className="param-val" style={{ color: "var(--danger)" }}>强制拒绝</span></div>
           </div>
+          <div className="param-card">
+            <div className="param-name">更优价等待入场</div>
+            <div className="param-desc">平台价劣于带单员成交价时不立即追价，等待回落到锚价再入场；各参数填 0 的含义见标签</div>
+            <div className="param-row">
+              <span className="param-label">功能开关</span>
+              <span className="param-val">{fmt(rules.entry_wait_enabled, "")}</span>
+              <span className={`toggle${rules.entry_wait_enabled ? "" : " off"}`} onClick={() => saveRule("entry_wait_enabled", !rules.entry_wait_enabled)}></span>
+            </div>
+            <div className="param-row"><span className="param-label">追价容忍（0=不允许任何追价）</span><span className="param-val">{fmt(rules.entry_chase_tolerance_bps, " bps")}</span><button className="edit-btn" onClick={() => openEdit("entry_chase_tolerance_bps", rules.entry_chase_tolerance_bps)}>编辑</button></div>
+            <div className="param-row"><span className="param-label">等待时长（0=不等待）</span><span className="param-val">{fmt(rules.entry_wait_seconds, " s")}</span><button className="edit-btn" onClick={() => openEdit("entry_wait_seconds", rules.entry_wait_seconds)}>编辑</button></div>
+            <div className="param-row"><span className="param-label">锚价最大时效（0=不限）</span><span className="param-val">{fmt(rules.entry_anchor_max_age_seconds, " s")}</span><button className="edit-btn" onClick={() => openEdit("entry_anchor_max_age_seconds", rules.entry_anchor_max_age_seconds)}>编辑</button></div>
+            <div className="param-row"><span className="param-label">反向放弃阈值（0=不限）</span><span className="param-val">{fmt(rules.entry_max_pullback_pct, " %")}</span><button className="edit-btn" onClick={() => openEdit("entry_max_pullback_pct", rules.entry_max_pullback_pct)}>编辑</button></div>
+          </div>
         </div>
       </div>
 
@@ -380,4 +393,9 @@ const RULE_META: Record<string, { label: string; unit: string; bool?: boolean }>
   min_withdrawal: { label: "最低提现", unit: "USDT" },
   withdrawal_fee: { label: "手续费", unit: "USDT" },
   batch_invite_verify_hours: { label: "批量邀请核实", unit: "h" },
+  entry_wait_enabled: { label: "更优价等待入场", unit: "", bool: true },
+  entry_chase_tolerance_bps: { label: "追价容忍（0=不允许任何追价）", unit: "bps" },
+  entry_wait_seconds: { label: "等待时长（0=不等待）", unit: "s" },
+  entry_anchor_max_age_seconds: { label: "锚价最大时效（0=不限）", unit: "s" },
+  entry_max_pullback_pct: { label: "反向放弃阈值（0=不限）", unit: "%" },
 };

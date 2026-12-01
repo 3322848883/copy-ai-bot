@@ -31,13 +31,18 @@ type Bot = {
 };
 
 type Position = { symbol: string; side: string; qty: number; entry_price: number; mark_price: number; unrealized_pnl: number; notional_usdt: number };
-type Order = { id: number; action: string; qty: number; filled_qty?: number; status: string; failure_category: string | null; fail_reason?: string | null; latency_ms: number; created_at?: string | null; executed_at?: string | null; symbol?: string | null; timeline?: Array<{ stage: string; label: string; at: string | null; status: string; detail: string }> };
+type Order = { id: number; action: string; qty: number; filled_qty?: number; status: string; failure_category: string | null; fail_reason?: string | null; latency_ms: number; created_at?: string | null; executed_at?: string | null; symbol?: string | null; anchor_price?: number | null; target_price?: number | null; expires_at?: string | null; wait_reason?: string | null; timeline?: Array<{ stage: string; label: string; at: string | null; status: string; detail: string }> };
 type FundingItem = { symbol: string; amount: number; asset: string; time: number | null };
 
 const STATUS_META: Record<string, { label: string; color: string }> = {
   active: { label: "运行中", color: "#86e3b5" },
   paused: { label: "已暂停", color: "#e8b45a" },
   stopped: { label: "已停止", color: "#ff6a4d" },
+};
+
+/** ★ 更优价等待入场的订单状态文案（waiting/expired/canceled 不再走「失败·查看原因」）。 */
+const ORDER_STATUS_LABEL: Record<string, string> = {
+  pending: "待执行", waiting: "等待更优价入场", expired: "等待超时", canceled: "已取消", cancelled: "已取消",
 };
 
 function fmtNum(n: number, digits = 2) {
@@ -617,10 +622,10 @@ export default function MyBotsPage() {
                                   <div key={o.id} style={{ fontSize: 11.5, padding: "7px 0", borderBottom: "1px solid var(--rule-soft)" }}>
                                     <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
                                       <span style={{ whiteSpace: "nowrap", color: "var(--muted)", fontFamily: "var(--font-geist-mono)", fontSize: 10.5 }}>{localDateTime(o.created_at ?? o.executed_at)}</span>
-                                      <span style={{ color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{o.symbol ? `${o.symbol} · ` : ""}{o.action.toUpperCase()} 成交 {o.filled_qty ?? 0}/{o.qty}</span>
+                                      <span style={{ color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{o.symbol ? `${o.symbol} · ` : ""}{o.action.toUpperCase()} {o.status === "waiting" ? `委托 ${o.qty}` : `成交 ${o.filled_qty ?? 0}/${o.qty}`}</span>
                                       {o.status === "filled" ? (
                                         <span style={{ whiteSpace: "nowrap" }}>成交 ({o.latency_ms}ms)</span>
-                                      ) : (
+                                      ) : o.status === "failed" ? (
                                         <button
                                           className="btn btn-secondary"
                                           style={{ padding: "2px 8px", fontSize: 10.5, color: "var(--danger)", borderColor: "rgba(255,106,77,0.4)", whiteSpace: "nowrap" }}
@@ -628,6 +633,11 @@ export default function MyBotsPage() {
                                         >
                                           失败 · 查看原因
                                         </button>
+                                      ) : (
+                                        <span style={{ whiteSpace: "nowrap", color: "var(--muted)" }}>
+                                          {ORDER_STATUS_LABEL[o.status] ?? o.status}
+                                          {o.status === "waiting" && o.target_price != null ? ` @ ${o.target_price}` : ""}
+                                        </span>
                                       )}
                                     </div>
                                     {o.status === "failed" && (

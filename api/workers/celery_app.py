@@ -22,6 +22,8 @@ celery_app = Celery(
         "api.workers.tasks_positions",
         "api.workers.tasks_fees",
         "api.workers.tasks_order",
+        # ★ 更优价等待入场：10s 扫描 waiting 单（过期/失效取消 + 达标成交）
+        "api.workers.tasks_entry",
         # ★ 生产核查修复：copy.process_signal 任务定义于此，必须随 worker 注册
         "api.workers.consumer_signal",
         # ★ 币安成交驱动采集（手工/应急入口；生产由 binance_poller 常驻进程负责）
@@ -157,6 +159,13 @@ celery_app.conf.update(
             "task": "paper.update_marks",
             "schedule": 60.0,
             "options": {"expires": 50},
+        },
+        # ★ 更优价等待入场 watcher（每 10s）：过期/失效取消 + 达标价成交。
+        #   expires 8s < 间隔 10s，避免上一轮未跑完时任务堆积。
+        "entry-watch": {
+            "task": "entry.watch",
+            "schedule": 10.0,
+            "options": {"expires": 8},
         },
     },
 )

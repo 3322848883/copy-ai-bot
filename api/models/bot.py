@@ -55,6 +55,12 @@ class CopyOrder(Base):
     # 后台会把 399 张全部显示成已成交。
     filled_qty: Mapped[float] = mapped_column(Float, default=0, server_default="0")
     avg_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # ★ 更优价等待入场：anchor=带单员成交价，target=期望入场价（两者初始相同）；
+    #   expires_at=等待截止；wait_reason=等待/取消/合并说明。
+    anchor_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    target_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    wait_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
     exchange_order_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     client_order_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     leverage: Mapped[int] = mapped_column(Integer)
