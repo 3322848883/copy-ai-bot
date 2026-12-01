@@ -12,7 +12,8 @@
 
 约束（实测）：
   - 相邻请求间隔必须 ≥2s，否则 code=11012005；由 throttle() 统一节流
-  - order-history 只能取最新 50 笔（pageSize≤50、仅第 1 页），靠高频轮询 + 游标增量
+  - order-history 单页上限 50 笔（pageSize≤50），pageNumber 可翻页回补（≤10 页），
+    靠高频轮询 + 游标增量；窗口被截断（跨轮成交 >500 笔）时告警并计数 gap
   - 币安无公开榜单接口，fetch_leaders 返回空；portfolioId 由后台人工导入
 
 信号采用「成交驱动」：操作记录逐笔推导持仓变化，产出 open/add/reduce/close，
@@ -60,6 +61,14 @@ UA = (
 CSRF_PLACEHOLDER = "d41d8cd98f00b204e9800998ecf8427e"
 # 零仓清洗阈值：|positionAmount| < 1e-9 视为已平仓
 SIZE_EPSILON = 1e-9
+# ★ 成交翻页：pageSize 上限 50，最多回补 10 页（500 笔）；正常轮次只取第 1 页，
+#   仅当本页最早成交仍 >= 游标时间（窗口可能被截断）才继续往前翻。
+ORDER_PAGE_SIZE = 50
+MAX_ORDER_PAGES = 10
+# ★ 采集状态（游标 + 推导持仓簿）与监控计数持久化键：重启后恢复，避免窗口外成交丢失
+FEED_STATE_KEY = "binance:feed:state:{trader_id}"
+FEED_STATS_KEY = "binance:feed:stats:{trader_id}"
+FEED_STATE_TTL_S = 7 * 24 * 3600
 # 健康探测成功后缓存时长（浏览器探测=整页加载，避免每轮重复付费）
 HEALTH_CACHE_S = 5 * 60
 
@@ -367,6 +376,29 @@ def extract_new_orders(
     return fresh
 
 
+def should_fetch_next_page(
+    page: int,
+    page_orders: list[BinanceRawOrder],
+    cursor: BinanceCursor,
+    page_size: int = ORDER_PAGE_SIZE,
+    max_pages: int = MAX_ORDER_PAGES,
+) -> bool:
+    """是否继续翻下一页成交（纯函数，便于单测）。
+
+    停止条件（任一命中即停）：
+      - 已到最大页数（max_pages）；
+      - 本页不足 page_size 笔（已到历史末尾）；
+      - 本页最早成交时间 < 游标时间（本页已覆盖游标之前，继续翻无新意）。
+    本页最早成交仍 >= 游标时间说明窗口可能被截断，需要继续往前翻。
+    """
+    if page >= max_pages:
+        return False
+    if len(page_orders) < page_size:
+        return False
+    earliest = min((o.order_time for o in page_orders), default=0)
+    return earliest >= cursor.last_order_time
+
+
 def book_from_positions(
     positions: list[BinanceRawPosition], at_ms: int | None = None
 ) -> dict[str, DerivedBookPosition]:
@@ -488,6 +520,53 @@ def calibrate_with_positions(
                 avg_price=cur.avg_price if cur else p.entry_price,
                 last_trade_at=now_ms,
             )
+
+
+def serialize_feed_state(
+    cursor: BinanceCursor, book: dict[str, DerivedBookPosition]
+) -> dict[str, Any]:
+    """游标 + 推导持仓簿 → 可 JSON 化的状态（Redis 持久化用）。"""
+    return {
+        "cursor": {
+            "last_order_time": int(cursor.last_order_time or 0),
+            "seen": list(cursor.seen)[-500:],
+        },
+        "book": {
+            str(symbol): {
+                "side": str(pos.side),
+                "size": float(pos.size),
+                "avg_price": float(pos.avg_price),
+                "last_trade_at": int(pos.last_trade_at or 0),
+            }
+            for symbol, pos in book.items()
+        },
+    }
+
+
+def deserialize_feed_state(
+    state: dict | None,
+) -> tuple[BinanceCursor, dict[str, DerivedBookPosition]]:
+    """状态 JSON → (游标, 推导持仓簿)；脏数据按空值容错，不抛异常。"""
+    payload = state if isinstance(state, dict) else {}
+    raw_cursor = payload.get("cursor") or {}
+    cursor = BinanceCursor(
+        last_order_time=int(_to_float(raw_cursor.get("last_order_time"))),
+        seen={str(key) for key in (raw_cursor.get("seen") or []) if str(key)},
+    )
+    book: dict[str, DerivedBookPosition] = {}
+    for symbol, raw in (payload.get("book") or {}).items():
+        if not isinstance(raw, dict):
+            continue
+        size = _to_float(raw.get("size"))
+        if not symbol or size <= SIZE_EPSILON:
+            continue
+        book[str(symbol)] = DerivedBookPosition(
+            side=str(raw.get("side") or "long"),
+            size=abs(size),
+            avg_price=_to_float(raw.get("avg_price")),
+            last_trade_at=int(_to_float(raw.get("last_trade_at"))),
+        )
+    return cursor, book
 
 
 # ───────────────────────── 采集器 ─────────────────────────
@@ -794,13 +873,20 @@ class BinanceScraper:
             raise RuntimeError("detail 响应 data 缺失")
         return data
 
-    async def fetch_orders(self, portfolio_id: str, page_size: int = 50) -> list[BinanceRawOrder]:
-        size = min(max(1, page_size), 50)
+    async def fetch_orders(
+        self, portfolio_id: str, page_size: int = 50, page_number: int = 1
+    ) -> list[BinanceRawOrder]:
+        """成交历史单页（pageSize≤50，pageNumber 从 1 开始）。
+
+        默认只取第 1 页（最新 50 笔）；窗口可能被截断时由调用方翻页回补。
+        """
+        size = min(max(1, page_size), ORDER_PAGE_SIZE)
+        page = max(1, int(page_number))
         data = await self._fetch(
             portfolio_id,
             ORDER_HISTORY_PATH,
             method="POST",
-            body={"portfolioId": portfolio_id, "pageNumber": 1, "pageSize": size},
+            body={"portfolioId": portfolio_id, "pageNumber": page, "pageSize": size},
         )
         if not isinstance(data, dict) or not isinstance(data.get("list"), list):
             raise RuntimeError("order-history 响应 list 缺失")

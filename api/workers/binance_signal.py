@@ -1,22 +1,30 @@
 """币安成交驱动信号（operation-history → 持仓推导 → 信号派发）。
 
 与 Gate 的快照差分并行运行、互不影响：
-  - 每个 portfolioId 维护「成交游标 + 推导持仓簿」；
-  - 每轮拉最新 50 笔成交，游标之后的成交推导为 open/add/reduce/close；
+  - 每个 portfolioId 维护「成交游标 + 推导持仓簿」，并持久化到 Redis（重启可续采）；
+  - 每轮拉最新成交（窗口被截断时向前翻页，最多 10 页/500 笔），游标之后的成交推导为
+    open/add/reduce/close；
   - 冷启动先用 positions 快照建底并把游标定位到最新成交，不发历史信号；
-  - 每轮用 positions 快照校准推导仓（快照对部分标的存在盲区，故不删除推导仓）。
+  - 每轮用 positions 快照校准推导仓（快照对部分标的存在盲区，故不删除推导仓）；
+  - 每轮末尾用已平仓历史对账，成交流水漏掉的平仓补发 close（兜底静默丢平仓）。
 
-约束：order-history 只能取最新 50 笔、相邻请求 ≥2s（由 BinanceScraper 节流），
+约束：order-history 单页上限 50 笔、相邻请求 ≥2s（由 BinanceScraper 节流），
 因此需要高频轮询（默认 8s）并依赖游标增量。
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
 
 from api.core.config import get_settings
 from api.services.scraper.adapters.binance import (
+    FEED_STATE_KEY,
+    FEED_STATE_TTL_S,
+    FEED_STATS_KEY,
+    MAX_ORDER_PAGES,
+    ORDER_PAGE_SIZE,
     BinanceCursor,
     BinanceRawOrder,
     BinanceScraper,
@@ -24,9 +32,13 @@ from api.services.scraper.adapters.binance import (
     apply_order,
     binance_symbol_to_unified,
     calibrate_with_positions,
+    deserialize_feed_state,
     extract_new_orders,
+    order_key,
     prime_cursor,
     replay_orders,
+    serialize_feed_state,
+    should_fetch_next_page,
 )
 from api.services.signalfeed.service import FeedEvent
 from api.workers.tasks_signal import _handle_events
@@ -308,11 +320,100 @@ class BinanceFeed:
         except Exception as exc:  # noqa: BLE001 缓存失败不影响采集
             logger.debug("binance live pos cache fail trader=%s: %s", trader_id, exc)
 
+    async def _load_state(
+        self, trader_id: str
+    ) -> tuple[BinanceCursor, dict[str, DerivedBookPosition]] | None:
+        """读取持久化的游标 + 推导持仓簿；无记录/脏数据返回 None（走冷启动回放）。"""
+        import redis.asyncio as aioredis
+
+        r = aioredis.from_url(get_settings().redis_url, decode_responses=True)
+        try:
+            raw = await r.get(FEED_STATE_KEY.format(trader_id=trader_id))
+        finally:
+            await r.aclose()
+        if not raw:
+            return None
+        return deserialize_feed_state(json.loads(raw))
+
+    async def _save_state(
+        self, trader_id: str, cursor: BinanceCursor, book: dict[str, DerivedBookPosition]
+    ) -> None:
+        """游标 + 推导持仓簿写回 Redis（TTL 7 天）；失败只 debug，不影响采集。"""
+        try:
+            import redis.asyncio as aioredis
+
+            payload = json.dumps(serialize_feed_state(cursor, book), ensure_ascii=False)
+            r = aioredis.from_url(get_settings().redis_url, decode_responses=True)
+            try:
+                await r.set(
+                    FEED_STATE_KEY.format(trader_id=trader_id), payload, ex=FEED_STATE_TTL_S
+                )
+            finally:
+                await r.aclose()
+        except Exception as exc:  # noqa: BLE001 持久化失败不影响采集
+            logger.debug("binance feed state 写入失败 trader=%s: %s", trader_id, exc)
+
+    async def _update_stats(
+        self,
+        trader_id: str,
+        *,
+        fields: dict | None = None,
+        incr: dict[str, int] | None = None,
+    ) -> None:
+        """监控计数（Redis hash，TTL 7 天）：pages/fresh/book_size 覆盖写，gap/reconciled 累加。"""
+        try:
+            import redis.asyncio as aioredis
+
+            key = FEED_STATS_KEY.format(trader_id=trader_id)
+            values = {"updated_at": int(time.time())}
+            values.update(fields or {})
+            r = aioredis.from_url(get_settings().redis_url, decode_responses=True)
+            try:
+                await r.hset(key, mapping=values)
+                for field, amount in (incr or {}).items():
+                    await r.hincrby(key, field, amount)
+                # 兜底初始化累计字段，保证监控侧字段齐全（0 表示从未触发）
+                await r.hsetnx(key, "gap", 0)
+                await r.hsetnx(key, "reconciled", 0)
+                await r.expire(key, FEED_STATE_TTL_S)
+            finally:
+                await r.aclose()
+        except Exception as exc:  # noqa: BLE001 计数失败不影响采集
+            logger.debug("binance feed stats 写入失败 trader=%s: %s", trader_id, exc)
+
     async def _cold_start(self, trader_id: str) -> None:
-        """窗口成交回放重建持仓 + 快照校准 + 游标定位到最新（不产出历史信号）。"""
+        """优先恢复 Redis 持久化状态；无状态才用窗口成交回放 + 快照校准建底。
+
+        ★ 命中持久化状态时不 replay/prime 覆盖游标：窗口外（更早）的成交已经处理过，
+          重新 prime 会把重启期间的新成交当成历史而永久丢失。
+        """
         scraper = self._scraper_for(trader_id)
-        orders = await scraper.fetch_orders(trader_id)
-        # ★ 先用窗口成交重建：positions 对代币化股票等可能返回空，空簿会导致后续平仓信号丢失
+        try:
+            restored = await self._load_state(trader_id)
+        except Exception as exc:  # noqa: BLE001 状态读取失败按无状态冷启动
+            logger.debug("binance feed state 读取失败 trader=%s: %s", trader_id, exc)
+            restored = None
+
+        if restored is not None:
+            cursor, book = restored
+            positions = await scraper.fetch_positions(trader_id)
+            # 仍做一次快照校准（有仓标的以快照为准，快照为空则保留推导仓）
+            calibrate_with_positions(book, positions)
+            self.cursors[trader_id] = cursor
+            self.books[trader_id] = book
+            await self._cache_live_positions(scraper, trader_id, book)
+            summary = ", ".join(f"{sym}={p.size:g}" for sym, p in list(book.items())[:8]) or "-"
+            logger.info(
+                "binance feed 冷启动(状态恢复): trader=%s snapshot=%s book=%s cursor=%s",
+                trader_id, len(positions), summary, cursor.last_order_time,
+            )
+            return
+
+        # ★ 无持久化状态时翻页回放（最多 500 笔）：只回放 50 笔会让窗口外仍持有的仓位
+        #   在簿中缺失（positions 对代币化股票恒为空，无法校准补齐），后续平仓被忽略。
+        orders, pages, _ = await self._fetch_order_window(
+            scraper, trader_id, BinanceCursor()
+        )
         book = replay_orders(orders)
         positions = await scraper.fetch_positions(trader_id)
         calibrate_with_positions(book, positions)
@@ -320,10 +421,11 @@ class BinanceFeed:
         self.cursors[trader_id] = cursor
         self.books[trader_id] = book
         await self._cache_live_positions(scraper, trader_id, book)
+        await self._save_state(trader_id, cursor, book)
         summary = ", ".join(f"{sym}={p.size:g}" for sym, p in list(book.items())[:8]) or "-"
         logger.info(
-            "binance feed 冷启动: trader=%s snapshot=%s book=%s cursor=%s",
-            trader_id, len(positions), summary, cursor.last_order_time,
+            "binance feed 冷启动: trader=%s pages=%s snapshot=%s book=%s cursor=%s",
+            trader_id, pages, len(positions), summary, cursor.last_order_time,
         )
 
     @staticmethod
@@ -348,8 +450,146 @@ class BinanceFeed:
             )
         return events
 
+    async def _fetch_order_window(
+        self, scraper: BinanceScraper, trader_id: str, cursor: BinanceCursor
+    ) -> tuple[list[BinanceRawOrder], int, bool]:
+        """翻页拉取成交窗口：返回 (去重后按时间升序的成交, 页数, 是否被最大页数截断)。
+
+        每页 50 笔、最多 10 页（500 笔）；本页已覆盖游标之前 / 不足 50 笔 / 到最大页数
+        即停止。翻页只在窗口可能被截断（跨轮成交 >50 笔）时发生，正常轮次仍是 1 页。
+        """
+        orders: list[BinanceRawOrder] = []
+        seen: set[str] = set()
+        pages = 0
+        page_orders: list[BinanceRawOrder] = []
+        for page in range(1, MAX_ORDER_PAGES + 1):
+            page_orders = await scraper.fetch_orders(
+                trader_id, page_size=ORDER_PAGE_SIZE, page_number=page
+            )
+            pages = page
+            for order in page_orders:
+                key = order_key(order)
+                if key in seen:
+                    continue
+                seen.add(key)
+                orders.append(order)
+            if not should_fetch_next_page(page, page_orders, cursor):
+                break
+        # 达到最大页数、本页仍满且最早成交 >= 游标时间 → 可能还有更早成交没取到
+        truncated = (
+            pages >= MAX_ORDER_PAGES
+            and len(page_orders) >= ORDER_PAGE_SIZE
+            and min(o.order_time for o in page_orders) >= cursor.last_order_time
+        )
+        orders.sort(key=lambda o: (o.order_time, o.order_id))
+        return orders, pages, truncated
+
+    async def _reconcile_closes(
+        self, db, scraper: BinanceScraper, trader_id: str, book: dict[str, DerivedBookPosition]
+    ) -> int:
+        """平仓对账兜底：簿中仍有仓、官方平仓历史显示该仓已平 → 补发 close。
+
+        场景：成交窗口内没有平仓成交（翻页截断/接口漏单），仓位会在簿中一直挂着，
+        跟单侧永不减仓。这里用 position-history（官方平仓记录）反查兜底，
+        dedupe_key 含 action+毫秒时间+percent，重复补发天然幂等。
+        """
+        if not book:
+            return 0
+        from datetime import datetime, timedelta, timezone
+
+        from sqlalchemy import select
+
+        from api.models.signal import ClosedPosition, Trader
+
+        try:
+            # 先刷新一次（沿用其 60s/交易员节流，非 force）
+            await _refresh_closed_positions(db, scraper, trader_id)
+            await db.commit()
+        except Exception as exc:  # noqa: BLE001 刷新失败不影响后续对账
+            await db.rollback()
+            logger.warning("binance 对账刷新失败 trader=%s: %s", trader_id, exc)
+
+        try:
+            trader_pk = await db.scalar(
+                select(Trader.id).where(
+                    Trader.exchange == "binance", Trader.trader_id == trader_id
+                )
+            )
+            if trader_pk is None:
+                return 0
+            cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+            rows = (
+                await db.execute(
+                    select(
+                        ClosedPosition.symbol,
+                        ClosedPosition.side,
+                        ClosedPosition.close_price,
+                        ClosedPosition.close_time,
+                    ).where(
+                        ClosedPosition.trader_id == trader_pk,
+                        ClosedPosition.close_time.is_not(None),
+                        ClosedPosition.close_time >= cutoff,
+                    )
+                )
+            ).all()
+        except Exception as exc:  # noqa: BLE001 查询失败只回滚，不影响主采集
+            await db.rollback()
+            logger.warning("binance 对账查询失败 trader=%s: %s", trader_id, exc)
+            return 0
+
+        candidates = []
+        for symbol, side, close_price, close_time in rows:
+            pos = book.get(str(symbol))
+            if pos is None:
+                continue
+            # 方向必须与簿中仓位一致，避免多空反复时误平
+            if str(side or "").lower() != str(pos.side or "").lower():
+                continue
+            closed_at = (
+                close_time
+                if close_time.tzinfo
+                else close_time.replace(tzinfo=timezone.utc)
+            )
+            if int(closed_at.timestamp() * 1000) < int(pos.last_trade_at or 0):
+                continue
+            candidates.append((str(symbol), str(pos.side), closed_at, float(close_price or 0)))
+
+        reconciled = 0
+        for symbol, side, closed_at, price in candidates:
+            if symbol not in book:  # 前面的补发可能已清掉同名仓
+                continue
+            event = FeedEvent(
+                trader_id=trader_id,
+                symbol=symbol,
+                action="close",
+                percent=1.0,
+                side=side,
+                at=closed_at,
+                price=price,
+            )
+            try:
+                await _handle_events(
+                    db, {trader_id: [event]}, follower_ids=set(), exchange="binance"
+                )
+                await db.commit()
+            except Exception as exc:  # noqa: BLE001 单笔补发失败不影响其他标的
+                await db.rollback()
+                logger.warning(
+                    "binance 对账补发失败 trader=%s symbol=%s: %s", trader_id, symbol, exc
+                )
+                continue
+            book.pop(symbol, None)
+            reconciled += 1
+            logger.warning(
+                "binance 对账补发 close: trader=%s symbol=%s closed_at=%s",
+                trader_id, symbol, closed_at.isoformat(),
+            )
+        if reconciled:
+            await self._update_stats(trader_id, incr={"reconciled": reconciled})
+        return reconciled
+
     async def poll_leader(self, db, trader_id: str) -> int:
-        """单源一轮：拉成交 → 推导 → 派发 → 快照校准。返回产出事件数。"""
+        """单源一轮：翻页拉成交 → 推导 → 派发 → 平仓对账 → 状态持久化。返回产出事件数。"""
         if trader_id not in self.books:
             await self._cold_start(trader_id)
             return 0
@@ -357,13 +597,30 @@ class BinanceFeed:
         book = self.books[trader_id]
         cursor = self.cursors[trader_id]
         scraper = self._scraper_for(trader_id)
-        orders = await scraper.fetch_orders(trader_id)
+        orders, pages, truncated = await self._fetch_order_window(scraper, trader_id, cursor)
+
+        # ★ 派发失败要回滚游标与持仓簿，下一轮重试，避免成交流水被静默跳过
+        prev_cursor = BinanceCursor(
+            last_order_time=cursor.last_order_time, seen=set(cursor.seen)
+        )
+        prev_book = {
+            sym: DerivedBookPosition(p.side, p.size, p.avg_price, p.last_trade_at)
+            for sym, p in book.items()
+        }
+
         fresh = extract_new_orders(orders, cursor)
         events = self._to_events(trader_id, fresh, book)
         count = 0
         if events:
-            count = await _handle_events(db, {trader_id: events}, follower_ids=set(), exchange="binance")
-            await db.commit()
+            try:
+                count = await _handle_events(db, {trader_id: events}, follower_ids=set(), exchange="binance")
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                self.cursors[trader_id] = prev_cursor
+                book.clear()
+                book.update(prev_book)
+                raise
             logger.info("binance signal: trader=%s events=%s dispatched=%s", trader_id, len(events), count)
             # ★ 平仓/减仓后立即刷新历史仓位，让详情页「历史仓位」跟随操作记录
             has_close = any(e.action == "close" for e in events)
@@ -392,7 +649,25 @@ class BinanceFeed:
             await db.rollback()
             logger.warning("binance closed 补偿刷新失败 trader=%s: %s", trader_id, exc)
 
+        # ★ 平仓对账兜底：成交流水漏掉的平仓用官方平仓历史补发 close
+        try:
+            await self._reconcile_closes(db, scraper, trader_id, book)
+        except Exception as exc:  # noqa: BLE001 对账异常不影响主采集
+            await db.rollback()
+            logger.warning("binance 对账异常 trader=%s: %s", trader_id, exc)
+
         await self._cache_live_positions(scraper, trader_id, book)
+        await self._save_state(trader_id, cursor, book)
+        await self._update_stats(
+            trader_id,
+            fields={"pages": pages, "fresh": len(fresh), "book_size": len(book)},
+            incr={"gap": 1} if truncated else None,
+        )
+        if truncated:
+            logger.warning(
+                "binance 成交窗口可能被截断: trader=%s pages=%s cursor=%s（更早成交可能未取到）",
+                trader_id, pages, cursor.last_order_time,
+            )
         return count
 
     async def calibrate_leader(self, trader_id: str) -> None:

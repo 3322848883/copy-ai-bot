@@ -2,23 +2,29 @@
 # 覆盖：符号映射 / 零仓清洗 / 游标去重 / 开加减压平 / 超量平仓不反手 / 快照校准
 from __future__ import annotations
 
+import asyncio
+import json
 from datetime import datetime, timezone
 
 from api.services.scraper.adapters.binance import (
     BinanceCursor,
     BinanceRawClosedPosition,
     BinanceRawOrder,
+    BinanceScraper,
     DerivedBookPosition,
     apply_order,
     binance_symbol_to_unified,
     book_from_positions,
     build_profile_from_closed,
     calibrate_with_positions,
+    deserialize_feed_state,
     extract_new_orders,
     map_closed_position,
     map_positions,
     prime_cursor,
     replay_orders,
+    serialize_feed_state,
+    should_fetch_next_page,
 )
 
 
@@ -275,3 +281,132 @@ def test_position_rows_long_pnl_stays_positive() -> None:
     book = {"BTC_USDT": DerivedBookPosition(side="long", size=2, avg_price=100, last_trade_at=0)}
     rows = _position_rows(book, {"BTC_USDT": 110})
     assert rows[0]["unrealized_pnl"] == 20.0
+
+
+# ─────────────── 翻页 / 游标持久化（不丢成交、重启续采） ───────────────
+
+
+def test_fetch_orders_page_number_passthrough() -> None:
+    """fetch_orders 把 pageNumber/pageSize 透传到请求体；默认仍为第 1 页（兼容旧调用）。"""
+    calls: list[dict] = []
+    row = {
+        "orderId": "1",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "positionSide": "LONG",
+        "executedQty": "1",
+        "avgPrice": "100",
+        "orderTime": 1000,
+    }
+
+    async def fake_fetch(portfolio_id, path, method="GET", body=None):
+        calls.append({"portfolio_id": portfolio_id, "path": path, "method": method, "body": body})
+        return {"total": 1, "list": [row]}
+
+    scraper = BinanceScraper.__new__(BinanceScraper)  # 跳过 __init__（无需配置/网络）
+    scraper._fetch = fake_fetch  # type: ignore[method-assign]
+
+    orders = asyncio.run(scraper.fetch_orders("42", page_size=50, page_number=3))
+    assert [o.order_id for o in orders] == ["1"]
+    assert calls[0]["method"] == "POST" and calls[0]["portfolio_id"] == "42"
+    assert calls[0]["body"] == {"portfolioId": "42", "pageNumber": 3, "pageSize": 50}
+
+    # 默认参数：第 1 页、50 笔；pageSize 超上限被钳制，页码非法回落 1
+    asyncio.run(scraper.fetch_orders("42"))
+    assert calls[1]["body"]["pageNumber"] == 1 and calls[1]["body"]["pageSize"] == 50
+    asyncio.run(scraper.fetch_orders("42", page_size=999, page_number=0))
+    assert calls[2]["body"]["pageNumber"] == 1 and calls[2]["body"]["pageSize"] == 50
+
+
+def test_should_fetch_next_page_stop_conditions() -> None:
+    cursor = BinanceCursor(last_order_time=5000)
+    full = [make_order(order_id=f"n{i}", ts=6000) for i in range(50)]
+
+    assert should_fetch_next_page(1, full, cursor) is True
+    # 到最大页数（默认 10 页）
+    assert should_fetch_next_page(10, full, cursor) is False
+    # 本页不足 50 笔（已到历史末尾）
+    assert should_fetch_next_page(1, full[:49], cursor) is False
+    assert should_fetch_next_page(1, [], cursor) is False
+    # 本页最早成交已早于游标 → 无需继续翻
+    older = full[:49] + [make_order(order_id="old", ts=4999)]
+    assert should_fetch_next_page(1, older, cursor) is False
+    # 同毫秒（等于游标）仍需继续翻，避免漏掉同毫秒成交
+    same_ms = full[:49] + [make_order(order_id="eq", ts=5000)]
+    assert should_fetch_next_page(1, same_ms, cursor) is True
+
+
+def test_fetch_order_window_paginates_and_flags_truncation() -> None:
+    """逐页累积、按时间升序返回；10 页仍满且覆盖不到游标时标记截断。"""
+    from api.workers.binance_signal import BinanceFeed
+
+    class FakeScraper:
+        def __init__(self, pages: dict[int, list[BinanceRawOrder]]) -> None:
+            self.pages = pages
+            self.calls: list[int] = []
+
+        async def fetch_orders(self, portfolio_id, page_size=50, page_number=1):
+            self.calls.append(page_number)
+            return self.pages.get(page_number, [])
+
+    # 第 1 页全在游标之后、第 2 页覆盖到游标之前 → 翻 2 页即停
+    cursor = BinanceCursor(last_order_time=5000)
+    page1 = [make_order(order_id=f"a{i}", ts=6000 + i) for i in range(50)]
+    page2 = [make_order(order_id=f"b{i}", ts=4000 + i) for i in range(50)]
+    scraper = FakeScraper({1: page1, 2: page2})
+    orders, pages, truncated = asyncio.run(
+        BinanceFeed(scraper)._fetch_order_window(scraper, "42", cursor)
+    )
+    assert pages == 2 and scraper.calls == [1, 2]
+    assert len(orders) == 100 and truncated is False
+    assert orders == sorted(orders, key=lambda o: (o.order_time, o.order_id))
+
+    # 游标极早 + 10 页全满 → 翻满 10 页并标记截断（可能有更早成交未取到）
+    early = BinanceCursor(last_order_time=0)
+    full_pages = {
+        page: [make_order(order_id=f"p{page}-{i}", ts=9000 + page) for i in range(50)]
+        for page in range(1, 11)
+    }
+    scraper2 = FakeScraper(full_pages)
+    orders2, pages2, truncated2 = asyncio.run(
+        BinanceFeed(scraper2)._fetch_order_window(scraper2, "42", early)
+    )
+    assert pages2 == 10 and scraper2.calls == list(range(1, 11))
+    assert len(orders2) == 500 and truncated2 is True
+
+
+def test_feed_state_serialize_roundtrip() -> None:
+    cursor = BinanceCursor(last_order_time=123456, seen={"a:1", "b:2"})
+    book = {
+        "BTC_USDT": DerivedBookPosition(
+            side="long", size=1.5, avg_price=100.0, last_trade_at=123000
+        )
+    }
+    state = serialize_feed_state(cursor, book)
+    assert state["cursor"]["last_order_time"] == 123456
+    assert set(state["cursor"]["seen"]) == {"a:1", "b:2"}
+    assert state["book"]["BTC_USDT"] == {
+        "side": "long",
+        "size": 1.5,
+        "avg_price": 100.0,
+        "last_trade_at": 123000,
+    }
+
+    restored_cursor, restored_book = deserialize_feed_state(json.loads(json.dumps(state)))
+    assert restored_cursor.last_order_time == 123456
+    assert restored_cursor.seen == {"a:1", "b:2"}
+    pos = restored_book["BTC_USDT"]
+    assert (pos.side, pos.size, pos.avg_price, pos.last_trade_at) == (
+        "long",
+        1.5,
+        100.0,
+        123000,
+    )
+
+    # 脏数据容错：缺字段/非对象/零仓一律丢弃，不抛异常
+    cursor2, book2 = deserialize_feed_state(
+        {"cursor": {"seen": None}, "book": {"X_USDT": {"size": "0"}, "Y_USDT": 1}}
+    )
+    assert cursor2.last_order_time == 0 and cursor2.seen == set() and book2 == {}
+    cursor3, book3 = deserialize_feed_state(None)
+    assert cursor3.last_order_time == 0 and book3 == {}
